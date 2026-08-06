@@ -2,8 +2,58 @@
 @tailwind components;
 @tailwind utilities;
 
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+
 @layer base {
+  * {
+    border-radius: 0 !important;
+  }
+
+  html {
+    font-family: 'Inter', sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
   body {
-    @apply bg-zinc-950 text-zinc-100;
+    @apply bg-[#0a0a0a] text-zinc-100;
+  }
+
+  ::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+  }
+
+  ::-webkit-scrollbar-track {
+    @apply bg-transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    @apply bg-zinc-700;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    @apply bg-zinc-500;
+  }
+}
+
+@layer utilities {
+  .font-mono {
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  .text-primary {
+    @apply text-[#e8400c];
+  }
+
+  .bg-primary {
+    @apply bg-[#e8400c];
+  }
+
+  .border-primary {
+    @apply border-[#e8400c];
+  }
+
+  .hover-primary:hover {
+    @apply bg-[#e8400c];
   }
 }
