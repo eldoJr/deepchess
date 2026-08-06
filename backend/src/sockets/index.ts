@@ -1,5 +1,8 @@
 import type { Server as HttpServer } from 'http';
 import { Server } from 'socket.io';
+import { BotService } from '../services/chess/botService';
+
+const botService = new BotService();
 
 export function initSocket(httpServer: HttpServer) {
   const io = new Server(httpServer, {
@@ -7,8 +10,7 @@ export function initSocket(httpServer: HttpServer) {
   });
 
   io.on('connection', (socket) => {
-    console.log(`Client connected: ${socket.id}`);
-
+    // Analysis room
     socket.on('join:analysis', (gameId: string) => {
       socket.join(`analysis:${gameId}`);
     });
@@ -17,9 +19,47 @@ export function initSocket(httpServer: HttpServer) {
       io.to(`analysis:${data.gameId}`).emit('analysis:result', data);
     });
 
-    socket.on('disconnect', () => {
-      console.log(`Client disconnected: ${socket.id}`);
+    // Bot game room
+    socket.on('bot:join', (gameId: string) => {
+      socket.join(`bot:${gameId}`);
     });
+
+    socket.on('bot:move', async (data: { gameId: string; userId: string; move: string }) => {
+      try {
+        const result = await botService.makePlayerMove(data.gameId, data.userId, data.move);
+
+        // Emit updated game state to all in room
+        io.to(`bot:${data.gameId}`).emit('bot:state', {
+          fen: result.game.fen,
+          moves: result.game.moves,
+          status: result.game.status,
+          botMove: result.botMove,
+          lastMove: result.botMove
+            ? result.game.moves.slice(-2)
+            : [data.move],
+        });
+
+        if (result.game.status !== 'active') {
+          io.to(`bot:${data.gameId}`).emit('bot:gameover', {
+            status: result.game.status,
+            pgn: result.game.pgn,
+          });
+        }
+      } catch (err: any) {
+        socket.emit('bot:error', { message: err.message });
+      }
+    });
+
+    socket.on('bot:resign', async (data: { gameId: string; userId: string }) => {
+      try {
+        const game = await botService.resignGame(data.gameId, data.userId);
+        io.to(`bot:${data.gameId}`).emit('bot:gameover', { status: 'resigned', pgn: game.pgn });
+      } catch (err: any) {
+        socket.emit('bot:error', { message: err.message });
+      }
+    });
+
+    socket.on('disconnect', () => {});
   });
 
   return io;

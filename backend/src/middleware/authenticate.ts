@@ -8,12 +8,16 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
 
   try {
     const payload = jwt.verify(token, process.env.JWT_SECRET!) as { sub: string };
-    const { rows } = await db.query(
-      `SELECT id, email, username FROM users WHERE id = $1`,
-      [payload.sub]
-    );
-    if (!rows[0]) return res.status(401).json({ error: 'User not found' });
-    req.user = rows[0];
+
+    const { data, error } = await db
+      .from('users')
+      .select('id, email, username')
+      .eq('id', payload.sub)
+      .single();
+
+    if (error || !data) return res.status(401).json({ error: 'User not found' });
+
+    req.user = data;
     next();
   } catch {
     res.status(401).json({ error: 'Invalid token' });

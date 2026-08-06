@@ -1,8 +1,8 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
 
 @layer base {
   * {
@@ -15,7 +15,8 @@
   }
 
   body {
-    @apply bg-[#0a0a0a] text-zinc-100;
+    background-color: #0a0a0a;
+    color: #f4f4f5;
   }
 
   ::-webkit-scrollbar {
@@ -24,36 +25,14 @@
   }
 
   ::-webkit-scrollbar-track {
-    @apply bg-transparent;
+    background: transparent;
   }
 
   ::-webkit-scrollbar-thumb {
-    @apply bg-zinc-700;
+    background: #3f3f46;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    @apply bg-zinc-500;
-  }
-}
-
-@layer utilities {
-  .font-mono {
-    font-family: 'JetBrains Mono', monospace;
-  }
-
-  .text-primary {
-    @apply text-[#e8400c];
-  }
-
-  .bg-primary {
-    @apply bg-[#e8400c];
-  }
-
-  .border-primary {
-    @apply border-[#e8400c];
-  }
-
-  .hover-primary:hover {
-    @apply bg-[#e8400c];
+    background: #71717a;
   }
 }

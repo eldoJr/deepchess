@@ -28,3 +28,15 @@ CREATE TABLE IF NOT EXISTS analyses (
   summary     TEXT,
   created_at  TIMESTAMPTZ DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS bot_games (
+  id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  bot_id       TEXT NOT NULL,
+  player_color TEXT NOT NULL DEFAULT 'white',
+  fen          TEXT NOT NULL,
+  pgn          TEXT NOT NULL DEFAULT '',
+  status       TEXT NOT NULL DEFAULT 'active',
+  moves        JSONB NOT NULL DEFAULT '[]',
+  created_at   TIMESTAMPTZ DEFAULT NOW()
+);

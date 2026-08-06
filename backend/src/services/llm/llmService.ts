@@ -1,4 +1,6 @@
-import OpenAI from 'openai';
+import OpenAI, { toFile } from 'openai';
+import type { Stream } from 'openai/streaming';
+import type { ChatCompletionChunk } from 'openai/resources';
 
 interface ChatPositionInput {
   fen: string;
@@ -6,70 +8,113 @@ interface ChatPositionInput {
   history?: { role: 'user' | 'assistant'; content: string }[];
 }
 
+type NvidiaParams = {
+  model: string;
+  messages: OpenAI.Chat.ChatCompletionMessageParam[];
+  temperature?: number;
+  top_p?: number;
+  max_tokens?: number;
+  stream: true;
+  reasoning_budget?: number;
+  chat_template_kwargs?: Record<string, unknown>;
+};
+
 export class LLMService {
   private client: OpenAI;
   private model: string;
 
   constructor() {
-    this.client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
-    this.model = process.env.OPENAI_MODEL ?? 'gpt-4o';
+    this.client = new OpenAI({
+      apiKey: process.env.NVIDIA_API_KEY!,
+      baseURL: process.env.NVIDIA_BASE_URL ?? 'https://integrate.api.nvidia.com/v1',
+    });
+    this.model = process.env.NVIDIA_MODEL ?? 'nvidia/nemotron-3-ultra-550b-a55b';
+  }
+
+  private async createStream(params: NvidiaParams): Promise<Stream<ChatCompletionChunk>> {
+    return this.client.chat.completions.create(params as any) as unknown as Stream<ChatCompletionChunk>;
   }
 
   async chatAboutPosition({ fen, question, history = [] }: ChatPositionInput): Promise<string> {
-    const systemPrompt = `You are DeepChess, an expert chess coach and analyst. 
-You analyze chess positions and explain moves in clear, instructive language.
-When given a FEN position, you provide deep strategic and tactical insights.
-Current position FEN: ${fen}`;
-
-    const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [
-      { role: 'system', content: systemPrompt },
-      ...history,
-      { role: 'user', content: question },
-    ];
-
-    const response = await this.client.chat.completions.create({
+    const stream = await this.createStream({
       model: this.model,
-      messages,
-      temperature: 0.7,
+      messages: [
+        { role: 'system', content: `You are DeepChess, an expert chess coach. Current position FEN: ${fen}. Be concise and educational.` },
+        ...history,
+        { role: 'user', content: question },
+      ],
+      temperature: 0.6,
+      top_p: 0.95,
       max_tokens: 1024,
+      stream: true,
+      reasoning_budget: 1024,
+      chat_template_kwargs: { enable_thinking: true },
     });
 
-    return response.choices[0].message.content ?? '';
+    let result = '';
+    for await (const chunk of stream) {
+      result += chunk.choices[0]?.delta?.content ?? '';
+    }
+    return result;
   }
 
-  async explainMove(fen: string, move: string, evaluation: number): Promise<string> {
-    const prompt = `Position FEN: ${fen}
-Move played: ${move}
-Engine evaluation: ${evaluation > 0 ? `+${evaluation}` : evaluation} (centipawns)
-
-Explain this move in 2-3 sentences: what is the idea, what threats does it create or prevent?`;
-
-    const response = await this.client.chat.completions.create({
+  async explainMove(fen: string, move: string, evalDelta: number): Promise<string> {
+    const stream = await this.createStream({
       model: this.model,
-      messages: [{ role: 'user', content: prompt }],
-      temperature: 0.5,
+      messages: [{
+        role: 'user',
+        content: `FEN: ${fen}\nMove: ${move}\nEval delta: ${evalDelta > 0 ? '+' : ''}${evalDelta} cp\n\nExplain this move in 2-3 sentences.`,
+      }],
+      temperature: 0.4,
       max_tokens: 256,
+      stream: true,
     });
 
-    return response.choices[0].message.content ?? '';
+    let result = '';
+    for await (const chunk of stream) {
+      result += chunk.choices[0]?.delta?.content ?? '';
+    }
+    return result;
   }
 
   async generateGameSummary(blunders: number, mistakes: number, inaccuracies: number, opening: string): Promise<string> {
-    const prompt = `Chess game summary:
-- Opening: ${opening}
-- Blunders: ${blunders}
-- Mistakes: ${mistakes}  
-- Inaccuracies: ${inaccuracies}
-
-Write a brief coaching summary (3-4 sentences) with the most important improvement areas.`;
-
-    const response = await this.client.chat.completions.create({
+    const stream = await this.createStream({
       model: this.model,
-      messages: [{ role: 'user', content: prompt }],
-      temperature: 0.6,
+      messages: [{
+        role: 'user',
+        content: `Opening: ${opening}\nBlunders: ${blunders}, Mistakes: ${mistakes}, Inaccuracies: ${inaccuracies}\n\nWrite a 3-4 sentence coaching summary.`,
+      }],
+      temperature: 0.5,
       max_tokens: 300,
+      stream: true,
     });
 
-    return response.choices[0].message.content ?? '';
+    let result = '';
+    for await (const chunk of stream) {
+      result += chunk.choices[0]?.delta?.content ?? '';
+    }
+    return result;
+  }
+
+  async *streamChatAboutPosition({ fen, question, history = [] }: ChatPositionInput) {
+    const stream = await this.createStream({
+      model: this.model,
+      messages: [
+        { role: 'system', content: `You are DeepChess, an expert chess coach. Current position FEN: ${fen}.` },
+        ...history,
+        { role: 'user', content: question },
+      ],
+      temperature: 0.6,
+      top_p: 0.95,
+      max_tokens: 1024,
+      stream: true,
+      reasoning_budget: 1024,
+      chat_template_kwargs: { enable_thinking: true },
+    });
+
+    for await (const chunk of stream) {
+      const content = chunk.choices[0]?.delta?.content;
+      if (content) yield content;
+    }
   }
 }

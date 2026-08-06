@@ -1,0 +1,164 @@
+import { Chess } from 'chess.js';
+import { getBotById, type Bot } from '../../config/bots';
+import { db } from '../../config/database';
+
+export interface BotGame {
+  id: string;
+  botId: string;
+  userId: string;
+  fen: string;
+  pgn: string;
+  playerColor: 'white' | 'black';
+  status: 'active' | 'checkmate' | 'draw' | 'resigned';
+  moves: string[];
+  createdAt: string;
+}
+
+// In-memory active games (replace with Redis for production)
+const activeGames = new Map<string, { chess: Chess; game: BotGame }>();
+
+export class BotService {
+  async createGame(userId: string, botId: string, playerColor: 'white' | 'black'): Promise<BotGame> {
+    const bot = getBotById(botId);
+    if (!bot) throw Object.assign(new Error('Bot not found'), { status: 404 });
+
+    const chess = new Chess();
+    const gameId = crypto.randomUUID();
+
+    const game: BotGame = {
+      id: gameId,
+      botId,
+      userId,
+      fen: chess.fen(),
+      pgn: '',
+      playerColor,
+      status: 'active',
+      moves: [],
+      createdAt: new Date().toISOString(),
+    };
+
+    activeGames.set(gameId, { chess, game });
+
+    // Persist to Supabase
+    await db.from('bot_games').insert({
+      id: gameId,
+      user_id: userId,
+      bot_id: botId,
+      player_color: playerColor,
+      fen: chess.fen(),
+      status: 'active',
+    });
+
+    return game;
+  }
+
+  async makePlayerMove(gameId: string, userId: string, move: string): Promise<{ game: BotGame; botMove?: string }> {
+    const entry = activeGames.get(gameId);
+    if (!entry) throw Object.assign(new Error('Game not found'), { status: 404 });
+
+    const { chess, game } = entry;
+    if (game.userId !== userId) throw Object.assign(new Error('Unauthorized'), { status: 403 });
+    if (game.status !== 'active') throw Object.assign(new Error('Game is over'), { status: 400 });
+
+    // Apply player move
+    const result = chess.move(move);
+    if (!result) throw Object.assign(new Error('Illegal move'), { status: 400 });
+
+    game.moves.push(result.san);
+    game.fen = chess.fen();
+    game.pgn = chess.pgn();
+
+    if (chess.isGameOver()) {
+      game.status = this.getGameStatus(chess);
+      await this.persistGame(game);
+      return { game };
+    }
+
+    // Bot responds
+    const bot = getBotById(game.botId)!;
+    const botMove = await this.getBotMove(chess, bot);
+
+    if (botMove) {
+      chess.move(botMove);
+      game.moves.push(botMove);
+      game.fen = chess.fen();
+      game.pgn = chess.pgn();
+    }
+
+    if (chess.isGameOver()) {
+      game.status = this.getGameStatus(chess);
+    }
+
+    await this.persistGame(game);
+    return { game, botMove: botMove ?? undefined };
+  }
+
+  async resignGame(gameId: string, userId: string): Promise<BotGame> {
+    const entry = activeGames.get(gameId);
+    if (!entry) throw Object.assign(new Error('Game not found'), { status: 404 });
+
+    const { game } = entry;
+    if (game.userId !== userId) throw Object.assign(new Error('Unauthorized'), { status: 403 });
+
+    game.status = 'resigned';
+    await this.persistGame(game);
+    activeGames.delete(gameId);
+    return game;
+  }
+
+  getGame(gameId: string): BotGame | undefined {
+    return activeGames.get(gameId)?.game;
+  }
+
+  async getUserBotGames(userId: string) {
+    const { data, error } = await db
+      .from('bot_games')
+      .select('*')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(20);
+
+    if (error) throw error;
+    return data;
+  }
+
+  private async getBotMove(chess: Chess, bot: Bot): Promise<string | null> {
+    const moves = chess.moves();
+    if (!moves.length) return null;
+
+    // Simulate skill by introducing randomness based on skill level
+    // skillLevel 0 = fully random, 20 = best move always
+    const randomThreshold = 1 - (bot.skillLevel / 20);
+
+    if (Math.random() < randomThreshold) {
+      // Play a random legal move
+      return moves[Math.floor(Math.random() * moves.length)];
+    }
+
+    // Play the "best" move heuristically (captures > checks > others)
+    const captures = moves.filter((m) => m.includes('x'));
+    const checks = moves.filter((m) => m.includes('+'));
+    const promotions = moves.filter((m) => m.includes('='));
+
+    if (promotions.length && bot.skillLevel >= 10) return promotions[0];
+    if (checks.length && bot.skillLevel >= 8) return checks[Math.floor(Math.random() * checks.length)];
+    if (captures.length && bot.skillLevel >= 5) return captures[Math.floor(Math.random() * captures.length)];
+
+    return moves[Math.floor(Math.random() * moves.length)];
+  }
+
+  private getGameStatus(chess: Chess): BotGame['status'] {
+    if (chess.isCheckmate()) return 'checkmate';
+    if (chess.isDraw()) return 'draw';
+    return 'active';
+  }
+
+  private async persistGame(game: BotGame) {
+    await db.from('bot_games').update({
+      fen: game.fen,
+      pgn: game.pgn,
+      status: game.status,
+      moves: game.moves,
+    }).eq('id', game.id);
+  }
+}

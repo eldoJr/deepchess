@@ -25,3 +25,27 @@ export interface GameAnalysis {
   inaccuracies: number;
   summary: string;
 }
+
+export interface Bot {
+  id: string;
+  name: string;
+  rating: number;
+  depth: number;
+  skillLevel: number;
+  personality: string;
+  description: string;
+  style: 'aggressive' | 'positional' | 'tactical' | 'defensive' | 'balanced';
+  color: string;
+}
+
+export interface BotGame {
+  id: string;
+  botId: string;
+  userId: string;
+  fen: string;
+  pgn: string;
+  playerColor: 'white' | 'black';
+  status: 'active' | 'checkmate' | 'draw' | 'resigned';
+  moves: string[];
+  createdAt: string;
+}
