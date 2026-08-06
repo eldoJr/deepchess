@@ -1,8 +1,16 @@
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api';
 
-function getToken() {
+function getToken(): string | null {
   if (typeof window === 'undefined') return null;
-  return localStorage.getItem('token');
+  // Read from Zustand persist store
+  try {
+    const raw = localStorage.getItem('deepchess-auth');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed?.state?.token ?? null;
+  } catch {
+    return null;
+  }
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -16,17 +24,17 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     body: body ? JSON.stringify(body) : undefined,
   });
 
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(err.error ?? 'Request failed');
-  }
+  const text = await res.text();
+  let data: any;
+  try { data = JSON.parse(text); } catch { data = { error: text || res.statusText }; }
 
-  return res.json();
+  if (!res.ok) throw new Error(data?.error ?? 'Request failed');
+  return data as T;
 }
 
 export const apiClient = {
-  get: <T>(path: string) => request<T>('GET', path),
-  post: <T>(path: string, body: unknown) => request<T>('POST', path, body),
-  delete: <T>(path: string) => request<T>('DELETE', path),
-  patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, body),
+  get:    <T>(path: string)                  => request<T>('GET',    path),
+  post:   <T>(path: string, body: unknown)   => request<T>('POST',   path, body),
+  delete: <T>(path: string)                  => request<T>('DELETE', path),
+  patch:  <T>(path: string, body: unknown)   => request<T>('PATCH',  path, body),
 };

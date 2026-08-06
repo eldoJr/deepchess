@@ -28,6 +28,16 @@ export function initSocket(httpServer: HttpServer) {
       try {
         const result = await botService.makePlayerMove(data.gameId, data.userId, data.move);
 
+        // Skill-based bot thinking delay (100ms – 2500ms)
+        if (result.botMove) {
+          const game = await botService.getOrLoadGame(data.gameId);
+          const bot = game ? (await import('../config/bots')).getBotById(game.botId) : null;
+          const skill = bot?.skillLevel ?? 10;
+          const minMs = 100 + skill * 20;
+          const maxMs = 400 + skill * 100;
+          await new Promise((r) => setTimeout(r, minMs + Math.random() * (maxMs - minMs)));
+        }
+
         // Emit updated game state to all in room
         io.to(`bot:${data.gameId}`).emit('bot:state', {
           fen: result.game.fen,

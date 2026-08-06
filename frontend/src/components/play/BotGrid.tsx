@@ -63,8 +63,11 @@ export function BotGrid() {
         botId: selected.id,
         playerColor,
       });
+      console.log('[BotGrid] createBotGame response:', game);
+      if (!game?.id) throw new Error(`No game ID in response: ${JSON.stringify(game)}`);
       router.push(`/play/${game.id}`);
     } catch (e: any) {
+      console.error('[BotGrid] startGame error:', e);
       setError(e.message ?? 'Failed to start game');
       setLoading(false);
     }

@@ -53,7 +53,13 @@ export class BotService {
   }
 
   async makePlayerMove(gameId: string, userId: string, move: string): Promise<{ game: BotGame; botMove?: string }> {
-    const entry = activeGames.get(gameId);
+    let entry = activeGames.get(gameId);
+
+    // Reload from DB if not in memory (e.g. after server restart)
+    if (!entry) {
+      await this.getOrLoadGame(gameId);
+      entry = activeGames.get(gameId);
+    }
     if (!entry) throw Object.assign(new Error('Game not found'), { status: 404 });
 
     const { chess, game } = entry;
@@ -94,7 +100,11 @@ export class BotService {
   }
 
   async resignGame(gameId: string, userId: string): Promise<BotGame> {
-    const entry = activeGames.get(gameId);
+    let entry = activeGames.get(gameId);
+    if (!entry) {
+      await this.getOrLoadGame(gameId);
+      entry = activeGames.get(gameId);
+    }
     if (!entry) throw Object.assign(new Error('Game not found'), { status: 404 });
 
     const { game } = entry;
@@ -108,6 +118,40 @@ export class BotService {
 
   getGame(gameId: string): BotGame | undefined {
     return activeGames.get(gameId)?.game;
+  }
+
+  async getOrLoadGame(gameId: string): Promise<BotGame | null> {
+    // Check in-memory first
+    const entry = activeGames.get(gameId);
+    if (entry) return entry.game;
+
+    // Fall back to Supabase
+    const { data, error } = await db
+      .from('bot_games')
+      .select('*')
+      .eq('id', gameId)
+      .single();
+
+    if (error || !data) return null;
+
+    // Restore into memory
+    const chess = new Chess();
+    try { chess.load(data.fen); } catch {}
+
+    const game: BotGame = {
+      id: data.id,
+      botId: data.bot_id,
+      userId: data.user_id,
+      fen: data.fen,
+      pgn: data.pgn ?? '',
+      playerColor: data.player_color as 'white' | 'black',
+      status: data.status as BotGame['status'],
+      moves: data.moves ?? [],
+      createdAt: data.created_at,
+    };
+
+    activeGames.set(gameId, { chess, game });
+    return game;
   }
 
   async getUserBotGames(userId: string) {
