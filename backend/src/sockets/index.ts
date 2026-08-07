@@ -20,8 +20,25 @@ export function initSocket(httpServer: HttpServer) {
     });
 
     // Bot game room
-    socket.on('bot:join', (gameId: string) => {
+    socket.on('bot:join', async (gameId: string) => {
       socket.join(`bot:${gameId}`);
+
+      // Emit current game state so the client is up-to-date (handles reconnects)
+      try {
+        const game = await botService.getOrLoadGame(gameId);
+        if (game) {
+          socket.emit('bot:state', {
+            fen: game.fen,
+            moves: game.moves,
+            status: game.status,
+            lastMove: game.moves.length >= 1
+              ? [game.moves[game.moves.length - 1]]
+              : [],
+          });
+        }
+      } catch {
+        // Non-critical
+      }
     });
 
     socket.on('bot:move', async (data: { gameId: string; userId: string; move: string }) => {

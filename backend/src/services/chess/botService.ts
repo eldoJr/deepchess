@@ -37,6 +37,17 @@ export class BotService {
       createdAt: new Date().toISOString(),
     };
 
+    // If the player is black, the bot (white) moves first
+    if (playerColor === 'black') {
+      const firstMove = await this.getBotMove(chess, bot);
+      if (firstMove) {
+        chess.move(firstMove);
+        game.moves.push(firstMove);
+        game.fen = chess.fen();
+        game.pgn = chess.pgn();
+      }
+    }
+
     activeGames.set(gameId, { chess, game });
 
     // Persist to Supabase
@@ -45,8 +56,9 @@ export class BotService {
       user_id: userId,
       bot_id: botId,
       player_color: playerColor,
-      fen: chess.fen(),
+      fen: game.fen,
       status: 'active',
+      moves: game.moves,
     });
 
     return game;

@@ -11,6 +11,7 @@ import { apiClient } from '@/lib/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { useGameClock, formatTime, TIME_CONTROLS, type TimeControl, type ClockSide } from '@/hooks/useGameClock';
 import { useSound } from '@/hooks/useSound';
+import { useTurnMachine, type BotDifficulty } from '@/hooks/useTurnMachine';
 import type { BotGame, Bot } from '@/types';
 
 // ─── Bot registry ─────────────────────────────────────────────────────────────
@@ -27,6 +28,15 @@ const BOTS: Record<string, Bot> = {
   titan:       { id: 'titan',       name: 'Titan',       rating: 2800, depth: 18, skillLevel: 19, personality: '', description: '', style: 'balanced',   color: '#dc2626' },
   nemesis:     { id: 'nemesis',     name: 'Nemesis',     rating: 3200, depth: 20, skillLevel: 20, personality: '', description: '', style: 'balanced',   color: '#991b1b' },
 };
+
+// ─── Difficulty mapping ───────────────────────────────────────────────────────
+
+function difficultyFromBot(bot: Bot | null): BotDifficulty {
+  if (!bot) return 'medium';
+  if (bot.skillLevel <= 5) return 'easy';
+  if (bot.skillLevel <= 13) return 'medium';
+  return 'hard';
+}
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -49,7 +59,7 @@ function ClockDisplay({ secs, active, unlimited }: { secs: number; active: boole
   if (unlimited) return (
     <div className="flex items-center gap-1.5 px-3 py-1.5 bg-[#111] border border-[#1f1f1f]">
       <Clock size={11} className="text-zinc-600" />
-      <span className="font-mono text-xs text-zinc-600">∞</span>
+      <span className="font-mono text-xs text-zinc-600">&infin;</span>
     </div>
   );
 
@@ -78,20 +88,25 @@ function ClockDisplay({ secs, active, unlimited }: { secs: number; active: boole
 
 // ─── Status Bar ───────────────────────────────────────────────────────────────
 
-function StatusBar({ phase, playerColor, botName }: { phase: GamePhase; playerColor: 'white' | 'black'; botName: string }) {
+function StatusBar({ phase, playerColor, botName, isAiThinking }: {
+  phase: GamePhase; playerColor: 'white' | 'black'; botName: string; isAiThinking: boolean;
+}) {
+  // When the turn machine says AI is thinking, override phase display
+  const displayPhase = isAiThinking ? 'thinking' : phase;
+
   const configs: Record<GamePhase, { text: string; color: string; dot?: string; thinking?: boolean }> = {
-    loading:   { text: 'Loading…',          color: 'text-zinc-500',  dot: 'bg-zinc-600' },
-    playing:   { text: 'Your turn',         color: 'text-emerald-400', dot: 'bg-emerald-500' },
-    thinking:  { text: `${botName} thinking`, color: 'text-zinc-400', thinking: true },
-    check:     { text: 'Check!',            color: 'text-amber-400', dot: 'bg-amber-500' },
-    checkmate: { text: 'Checkmate',         color: 'text-red-400',   dot: 'bg-red-500' },
-    draw:      { text: 'Draw',              color: 'text-zinc-400',  dot: 'bg-zinc-500' },
-    stalemate: { text: 'Stalemate',         color: 'text-zinc-400',  dot: 'bg-zinc-500' },
-    resigned:  { text: 'Resigned',          color: 'text-zinc-500',  dot: 'bg-zinc-600' },
-    timeout:   { text: 'Time Out',          color: 'text-red-400',   dot: 'bg-red-500' },
+    loading:   { text: 'Loading\u2026',          color: 'text-zinc-500',  dot: 'bg-zinc-600' },
+    playing:   { text: 'Your turn',              color: 'text-emerald-400', dot: 'bg-emerald-500' },
+    thinking:  { text: `${botName} thinking`,    color: 'text-zinc-400', thinking: true },
+    check:     { text: 'Check!',                 color: 'text-amber-400', dot: 'bg-amber-500' },
+    checkmate: { text: 'Checkmate',              color: 'text-red-400',   dot: 'bg-red-500' },
+    draw:      { text: 'Draw',                   color: 'text-zinc-400',  dot: 'bg-zinc-500' },
+    stalemate: { text: 'Stalemate',              color: 'text-zinc-400',  dot: 'bg-zinc-500' },
+    resigned:  { text: 'Resigned',               color: 'text-zinc-500',  dot: 'bg-zinc-600' },
+    timeout:   { text: 'Time Out',               color: 'text-red-400',   dot: 'bg-red-500' },
   };
 
-  const cfg = configs[phase];
+  const cfg = configs[displayPhase];
 
   return (
     <div className="h-8 flex items-center gap-2.5 px-3 bg-[#0d0d0d] border border-[#1f1f1f] border-b-0">
@@ -103,7 +118,7 @@ function StatusBar({ phase, playerColor, botName }: { phase: GamePhase; playerCo
           ))}
         </div>
       ) : cfg.dot ? (
-        <span className={`w-1.5 h-1.5 shrink-0 ${cfg.dot} ${phase === 'playing' ? 'animate-pulse' : ''}`} />
+        <span className={`w-1.5 h-1.5 shrink-0 ${cfg.dot} ${displayPhase === 'playing' ? 'animate-pulse' : ''}`} />
       ) : null}
       <span className={`text-[11px] font-medium tracking-wide ${cfg.color}`}>{cfg.text}</span>
     </div>
@@ -188,6 +203,7 @@ function GameOverOverlay({ phase, playerColor, onPlayAgain, onAnalyze }: {
 export function BotGameBoard({ gameId }: { gameId: string }) {
   const router = useRouter();
   const socketRef = useRef<Socket | null>(null);
+  const boardRef = useRef<HTMLDivElement>(null);
   const { user } = useAuthStore();
   const { play, muted, toggleMute } = useSound();
 
@@ -222,7 +238,7 @@ export function BotGameBoard({ gameId }: { gameId: string }) {
     return c;
   }, [board.fen]);
 
-  const inCheck   = chess.isCheck();
+  const inCheck = chess.isCheck();
   const kingSquare = useMemo(() => {
     if (!inCheck) return null;
     const turn = chess.turn();
@@ -235,10 +251,49 @@ export function BotGameBoard({ gameId }: { gameId: string }) {
   }, [chess, inCheck]);
 
   const playerColor = game?.playerColor ?? 'white';
-  const isOver = ['checkmate','draw','stalemate','resigned','timeout'].includes(board.phase);
+  const playerColorRef = useRef(playerColor);
+  playerColorRef.current = playerColor;
+  const isOver = ['checkmate', 'draw', 'stalemate', 'resigned', 'timeout'].includes(board.phase);
 
+  // ── Turn Machine ────────────────────────────────────────────────────────────
+  // The state machine controls timing between player and AI turns, adding
+  // realistic delays and coordinating piece animations.
+
+  const onExecuteAiMove = useCallback((move: string) => {
+    // Trigger flying piece animation on the LiveBoard via ref
+    const el = boardRef.current;
+    if (el) {
+      const animFn = (el as any).__animateMove;
+      if (animFn) {
+        // move is in format "e2e4" — extract from/to and look up piece at source
+        const from = move.slice(0, 2);
+        const to = move.slice(2, 4);
+        // The piece at "from" in current board state (before this move applies)
+        const c = new Chess();
+        try { c.load(board.fen); } catch {}
+        const sq = c.get(from as any);
+        const piece = sq ? `${sq.color}${sq.type.toUpperCase()}` : 'bP';
+        animFn(from, to, piece, 380);
+      }
+    }
+  }, [board.fen]);
+
+  const onPlayerTurnReady = useCallback(() => {
+    // The turn machine says the board is settled and the player may move again.
+    // Phase should already be 'playing' from the socket update.
+  }, []);
+
+  const turnMachine = useTurnMachine({
+    difficulty: difficultyFromBot(bot),
+    onExecuteAiMove,
+    onPlayerTurnReady,
+  });
+
+  // Interactive: player can move when the turn machine says so AND it's their turn
   const isPlayerTurn = board.phase === 'playing' &&
     ((chess.turn() === 'w') === (playerColor === 'white'));
+
+  const canInteract = turnMachine.isPlayerInteractive && isPlayerTurn && !isOver;
 
   // ── Load game + socket ──────────────────────────────────────────────────────
   useEffect(() => {
@@ -249,7 +304,7 @@ export function BotGameBoard({ gameId }: { gameId: string }) {
       setBot(BOTS[g.botId] ?? null);
       const c = new Chess();
       try { c.load(g.fen); } catch {}
-      const phase = derivePhase(c, g.status, playerColor);
+      const phase = derivePhase(c, g.status, g.playerColor);
       setBoard({ fen: g.fen, moves: g.moves, status: g.status, lastMove: null, phase });
     }).catch(() => router.push('/play'));
 
@@ -265,7 +320,8 @@ export function BotGameBoard({ gameId }: { gameId: string }) {
     }) => {
       const c = new Chess();
       try { c.load(data.fen); } catch {}
-      const phase = derivePhase(c, data.status, playerColor);
+      const color = playerColorRef.current;
+      const phase = derivePhase(c, data.status, color);
 
       setBoard({
         fen: data.fen,
@@ -279,27 +335,31 @@ export function BotGameBoard({ gameId }: { gameId: string }) {
       // Sound
       const lastSan = data.moves[data.moves.length - 1] ?? '';
       if (data.botMove) {
-        if (lastSan.includes('#'))      play('end');
-        else if (lastSan.includes('+')) play('check');
-        else if (lastSan.includes('x')) play('capture');
+        if (lastSan.includes('#'))       play('end');
+        else if (lastSan.includes('+'))  play('check');
+        else if (lastSan.includes('x'))  play('capture');
         else if (lastSan.startsWith('O')) play('castle');
-        else if (lastSan.includes('=')) play('promote');
-        else                            play('move');
+        else if (lastSan.includes('='))  play('promote');
+        else                             play('move');
+
+        // Feed the bot move into the turn machine so it applies realistic timing
+        turnMachine.onAiMoveReady(data.botMove);
       }
 
       // Clock: switch to player's side after bot moves
       if (data.botMove && data.status === 'active') {
-        const botSide: ClockSide = playerColor === 'white' ? 'black' : 'white';
-        clock.switchSide(botSide);
+        const bSide: ClockSide = color === 'white' ? 'black' : 'white';
+        clock.switchSide(bSide);
       }
 
-      if (data.status !== 'active') { clock.stop(); play('end'); }
+      if (data.status !== 'active') { clock.stop(); play('end'); turnMachine.reset(); }
     });
 
-    socket.on('bot:gameover', () => { clock.stop(); });
+    socket.on('bot:gameover', () => { clock.stop(); turnMachine.reset(); });
     socket.on('bot:error', (data: { message: string }) => {
       setError(data.message);
       setBoard((b) => ({ ...b, phase: b.status === 'active' ? 'playing' : b.phase }));
+      turnMachine.reset();
     });
 
     return () => { socket.disconnect(); };
@@ -310,40 +370,46 @@ export function BotGameBoard({ gameId }: { gameId: string }) {
   useEffect(() => {
     if (board.moves.length === 1 && !clockStarted.current && !clock.unlimited) {
       clockStarted.current = true;
-      const botSide: ClockSide = playerColor === 'white' ? 'black' : 'white';
-      clock.start(botSide); // bot just responded, now player's turn
+      const bSide: ClockSide = playerColor === 'white' ? 'black' : 'white';
+      clock.start(bSide); // bot just responded, now player's turn
     }
   }, [board.moves.length, clock, playerColor]);
 
   // ── Player move ─────────────────────────────────────────────────────────────
   const onMove = useCallback((move: string) => {
-    if (!user || board.phase !== 'playing' || !isPlayerTurn) return;
+    if (!user || !canInteract) return;
     setError('');
+
+    // Notify the turn machine — starts settle + AI thinking flow
+    turnMachine.onPlayerMoveCommitted();
+
+    // Update phase to "thinking" immediately for UI
     setBoard((b) => ({ ...b, phase: 'thinking' }));
 
     // Sound for player move
     const c = new Chess(board.fen);
     const result = c.move(move);
     if (result) {
-      if (result.san.includes('x'))      play('capture');
+      if (result.san.includes('x'))       play('capture');
       else if (result.san.startsWith('O')) play('castle');
-      else if (result.san.includes('=')) play('promote');
-      else                               play('move');
+      else if (result.san.includes('='))  play('promote');
+      else                                play('move');
     }
 
     // Switch clock to bot side
     clock.switchSide(playerColor as ClockSide);
 
     socketRef.current?.emit('bot:move', { gameId, userId: user.id, move });
-  }, [user, board.phase, board.fen, isPlayerTurn, gameId, play, clock, playerColor]);
+  }, [user, canInteract, gameId, board.fen, play, clock, playerColor, turnMachine]);
 
   const resign = useCallback(() => {
     if (!user || isOver) return;
     clock.stop();
+    turnMachine.reset();
     setBoard((b) => ({ ...b, phase: 'resigned', status: 'resigned' }));
     socketRef.current?.emit('bot:resign', { gameId, userId: user.id });
     play('end');
-  }, [user, isOver, gameId, clock, play]);
+  }, [user, isOver, gameId, clock, play, turnMachine]);
 
   // ── Replay position ─────────────────────────────────────────────────────────
   const replayFen = useMemo(() => {
@@ -362,7 +428,12 @@ export function BotGameBoard({ gameId }: { gameId: string }) {
   const playerSecs = clock.times[playerColor as ClockSide];
   const botSecs    = clock.times[botSide];
   const playerClockActive = board.phase === 'playing' && clock.active === playerColor;
-  const botClockActive    = board.phase === 'thinking' && clock.active === botSide;
+  const botClockActive    = (board.phase === 'thinking' || turnMachine.isAiThinking) && clock.active === botSide;
+
+  // ── Drag start callback ─────────────────────────────────────────────────────
+  const handleDragStart = useCallback(() => {
+    turnMachine.onDragStart();
+  }, [turnMachine]);
 
   return (
     <div className="flex-1 flex overflow-hidden" style={{ height: '100vh' }}>
@@ -386,7 +457,7 @@ export function BotGameBoard({ gameId }: { gameId: string }) {
           <div className="px-3 py-2 border-t border-[#1f1f1f] shrink-0">
             <button onClick={() => setReplayIdx(null)}
               className="w-full h-7 text-[10px] text-zinc-500 hover:text-zinc-200 border border-[#1f1f1f] hover:border-zinc-600 transition-colors">
-              ↩ Back to live
+              &larr; Back to live
             </button>
           </div>
         )}
@@ -398,7 +469,7 @@ export function BotGameBoard({ gameId }: { gameId: string }) {
 
           {/* Bot row */}
           <PlayerRow
-            name={bot?.name ?? '…'}
+            name={bot?.name ?? '\u2026'}
             rating={bot?.rating}
             color={botSide}
             isBot
@@ -409,18 +480,24 @@ export function BotGameBoard({ gameId }: { gameId: string }) {
           />
 
           {/* Status bar */}
-          <StatusBar phase={board.phase} playerColor={playerColor} botName={bot?.name ?? 'AI'} />
+          <StatusBar
+            phase={board.phase}
+            playerColor={playerColor}
+            botName={bot?.name ?? 'AI'}
+            isAiThinking={turnMachine.isAiThinking}
+          />
 
           {/* Board */}
-          <div className="relative">
+          <div className="relative" ref={boardRef}>
             <LiveBoard
               fen={displayFen}
               playerColor={playerColor}
               lastMove={replayIdx === null ? board.lastMove : null}
-              isInteractive={isPlayerTurn && replayIdx === null}
+              isInteractive={canInteract && replayIdx === null}
               inCheck={inCheck && replayIdx === null}
               kingSquare={kingSquare}
               onMove={onMove}
+              onDragStart={handleDragStart}
             />
             {/* Replay dim overlay */}
             {replayIdx !== null && (
@@ -460,7 +537,7 @@ export function BotGameBoard({ gameId }: { gameId: string }) {
               </div>
               <div>
                 <p className="text-xs font-bold text-zinc-100">{bot.name}</p>
-                <p className="text-[10px] text-zinc-600 capitalize">{bot.style} · {bot.rating}</p>
+                <p className="text-[10px] text-zinc-600 capitalize">{bot.style} &middot; {bot.rating}</p>
               </div>
             </div>
             <div className="w-full h-px bg-[#1f1f1f]">
@@ -495,8 +572,12 @@ export function BotGameBoard({ gameId }: { gameId: string }) {
         <div className="p-3 border-b border-[#1f1f1f] flex flex-col gap-1.5">
           <span className="text-[9px] uppercase tracking-widest text-zinc-700">Status</span>
           <div className="flex items-center gap-2">
-            <span className={`w-1.5 h-1.5 shrink-0 ${board.phase === 'playing' ? 'bg-emerald-500 animate-pulse' : board.phase === 'thinking' ? 'bg-amber-500 animate-pulse' : 'bg-zinc-600'}`} />
-            <span className="text-xs text-zinc-400 capitalize">{board.phase}</span>
+            <span className={`w-1.5 h-1.5 shrink-0 ${
+              turnMachine.isPlayerInteractive ? 'bg-emerald-500 animate-pulse'
+              : turnMachine.isAiThinking ? 'bg-amber-500 animate-pulse'
+              : 'bg-zinc-600'
+            }`} />
+            <span className="text-xs text-zinc-400 capitalize">{turnMachine.state.toLowerCase().replace('_', ' ')}</span>
           </div>
           <div className="flex items-center justify-between text-[10px] text-zinc-700">
             <span>Moves</span>
