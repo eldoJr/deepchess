@@ -34,34 +34,12 @@
     to   { opacity: 1; }
   }
 
-  /* Piece flying across the board — ease-in-out like Chess.com */
-  @keyframes piece-fly {
-    from { transform: translate(var(--from-x), var(--from-y)); }
-    to   { transform: translate(var(--to-x),   var(--to-y));   }
-  }
-
-  /* Move highlight fades out over 2 seconds */
-  @keyframes move-highlight-fade {
-    0%   { opacity: 1; }
-    60%  { opacity: 0.6; }
-    100% { opacity: 0; }
-  }
-
-  /* Captured piece fades out */
-  @keyframes capture-fade {
-    from { opacity: 1; transform: scale(1); }
-    to   { opacity: 0; transform: scale(0.6); }
-  }
-
   .thinking-dot        { animation: thinking-dot 1.2s ease-in-out infinite; }
   .clock-warn          { animation: pulse-warn 1s ease-in-out infinite; }
   .clock-crit          { animation: pulse-crit 0.6s ease-in-out infinite; }
   .king-flash          { animation: king-flash 0.6s ease-in-out 3; }
   .slide-in            { animation: slide-in 0.15s ease-out; }
   .fade-in             { animation: fade-in 0.2s ease-out; }
-  .piece-fly           { animation: piece-fly var(--fly-dur, 400ms) cubic-bezier(0.4, 0, 0.2, 1) forwards; }
-  .move-highlight-fade { animation: move-highlight-fade 2s ease-out forwards; }
-  .capture-fade        { animation: capture-fade 0.3s ease-out forwards; }
 
   html {
     font-family: 'Inter', sans-serif;

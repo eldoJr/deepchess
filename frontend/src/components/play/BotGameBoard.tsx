@@ -223,6 +223,11 @@ export function BotGameBoard({ gameId }: { gameId: string }) {
   });
 
   const clockStarted = useRef(false);
+  const pendingBotState = useRef<{
+    fen: string; moves: string[]; status: BotGame['status'];
+    lastMove: [string, string] | null; phase: GamePhase;
+    sound: string;
+  } | null>(null);
 
   const onTimeout = useCallback((side: ClockSide) => {
     setBoard((b) => ({ ...b, phase: 'timeout', status: 'resigned' }));
@@ -259,29 +264,17 @@ export function BotGameBoard({ gameId }: { gameId: string }) {
   // The state machine controls timing between player and AI turns, adding
   // realistic delays and coordinating piece animations.
 
-  const onExecuteAiMove = useCallback((move: string) => {
-    // Trigger flying piece animation on the LiveBoard via ref
-    const el = boardRef.current;
-    if (el) {
-      const animFn = (el as any).__animateMove;
-      if (animFn) {
-        // move is in format "e2e4" — extract from/to and look up piece at source
-        const from = move.slice(0, 2);
-        const to = move.slice(2, 4);
-        // The piece at "from" in current board state (before this move applies)
-        const c = new Chess();
-        try { c.load(board.fen); } catch {}
-        const sq = c.get(from as any);
-        const piece = sq ? `${sq.color}${sq.type.toUpperCase()}` : 'bP';
-        animFn(from, to, piece, 380);
-      }
-    }
-  }, [board.fen]);
+  const onExecuteAiMove = useCallback((_move: string) => {
+    const pending = pendingBotState.current;
+    if (!pending) return;
+    pendingBotState.current = null;
+    const { sound, ...boardState } = pending;
+    setBoard(boardState);
+    setReplayIdx(null);
+    play(sound as Parameters<typeof play>[0]);
+  }, [play]);
 
-  const onPlayerTurnReady = useCallback(() => {
-    // The turn machine says the board is settled and the player may move again.
-    // Phase should already be 'playing' from the socket update.
-  }, []);
+  const onPlayerTurnReady = useCallback(() => {}, []);
 
   const turnMachine = useTurnMachine({
     difficulty: difficultyFromBot(bot),
@@ -322,37 +315,38 @@ export function BotGameBoard({ gameId }: { gameId: string }) {
       try { c.load(data.fen); } catch {}
       const color = playerColorRef.current;
       const phase = derivePhase(c, data.status, color);
+      const lastMove = data.lastMove?.length === 2 ? [data.lastMove[0], data.lastMove[1]] as [string, string] : null;
 
-      setBoard({
-        fen: data.fen,
-        moves: data.moves,
-        status: data.status,
-        lastMove: data.lastMove?.length === 2 ? [data.lastMove[0], data.lastMove[1]] : null,
-        phase,
-      });
-      setReplayIdx(null);
-
-      // Sound
-      const lastSan = data.moves[data.moves.length - 1] ?? '';
       if (data.botMove) {
-        if (lastSan.includes('#'))       play('end');
-        else if (lastSan.includes('+'))  play('check');
-        else if (lastSan.includes('x'))  play('capture');
-        else if (lastSan.startsWith('O')) play('castle');
-        else if (lastSan.includes('='))  play('promote');
-        else                             play('move');
+        // Don't apply bot move to board yet — store it and let the turn machine
+        // apply it after the thinking delay via onExecuteAiMove.
+        const lastSan = data.moves[data.moves.length - 1] ?? '';
+        let sound = 'move';
+        if (lastSan.includes('#'))        sound = 'end';
+        else if (lastSan.includes('+'))   sound = 'check';
+        else if (lastSan.includes('x'))   sound = 'capture';
+        else if (lastSan.startsWith('O')) sound = 'castle';
+        else if (lastSan.includes('='))   sound = 'promote';
 
-        // Feed the bot move into the turn machine so it applies realistic timing
+        pendingBotState.current = { fen: data.fen, moves: data.moves, status: data.status, lastMove, phase, sound };
         turnMachine.onAiMoveReady(data.botMove);
-      }
 
-      // Clock: switch to player's side after bot moves
-      if (data.botMove && data.status === 'active') {
-        const bSide: ClockSide = color === 'white' ? 'black' : 'white';
-        clock.switchSide(bSide);
+        if (data.status !== 'active') {
+          // Game ended on bot's move — apply immediately
+          pendingBotState.current = null;
+          setBoard({ fen: data.fen, moves: data.moves, status: data.status, lastMove, phase });
+          setReplayIdx(null);
+          clock.stop(); play('end'); turnMachine.reset();
+        } else {
+          const bSide: ClockSide = color === 'white' ? 'black' : 'white';
+          clock.switchSide(bSide);
+        }
+      } else {
+        // Player's own move echoed back — apply immediately
+        setBoard({ fen: data.fen, moves: data.moves, status: data.status, lastMove, phase });
+        setReplayIdx(null);
+        if (data.status !== 'active') { clock.stop(); play('end'); turnMachine.reset(); }
       }
-
-      if (data.status !== 'active') { clock.stop(); play('end'); turnMachine.reset(); }
     });
 
     socket.on('bot:gameover', () => { clock.stop(); turnMachine.reset(); });
