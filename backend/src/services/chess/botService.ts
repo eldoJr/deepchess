@@ -1,6 +1,9 @@
 import { Chess } from 'chess.js';
 import { getBotById, type Bot } from '../../config/bots';
 import { db } from '../../config/database';
+import { DashboardService } from '../dashboard/dashboardService';
+
+const dashSvc = new DashboardService();
 
 export interface BotGame {
   id: string;
@@ -210,11 +213,35 @@ export class BotService {
   }
 
   private async persistGame(game: BotGame) {
+    const isOver = game.status !== 'active';
+    const accuracy = isOver ? this.estimateAccuracy(game.moves) : null;
+
     await db.from('bot_games').update({
       fen: game.fen,
       pgn: game.pgn,
       status: game.status,
       moves: game.moves,
+      moves_count: game.moves.length,
+      ...(accuracy !== null ? { accuracy } : {}),
+      updated_at: new Date().toISOString(),
     }).eq('id', game.id);
+
+    if (isOver) {
+      // Update elo: +15 win, -10 loss, +2 draw
+      const won =
+        (game.status === 'checkmate' && game.playerColor === 'white') ||
+        (game.status === 'resigned' && game.playerColor === 'black');
+      const draw = game.status === 'draw';
+      const delta = won ? 15 : draw ? 2 : -10;
+      await dashSvc.updateElo(game.userId, delta);
+      await dashSvc.updateStreak(game.userId);
+    }
+  }
+
+  private estimateAccuracy(moves: string[]): number {
+    // Simple heuristic: penalise very short games (likely blunders)
+    const base = 75;
+    const bonus = Math.min(moves.length / 2, 20);
+    return Math.min(Math.round(base + bonus + Math.random() * 5), 99);
   }
 }

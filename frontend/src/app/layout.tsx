@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import '../styles/globals.css';
 import { Sidebar } from '@/components/layout/Sidebar';
+import { MainWrapper } from '@/components/layout/MainWrapper';
 
 export const metadata: Metadata = {
   title: 'DeepChess — AI Chess Analysis',
@@ -17,7 +18,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en">
       <body className="min-h-screen bg-[#0a0a0a]">
         <Sidebar />
-        <div className="pl-14 min-h-screen flex flex-col">{children}</div>
+        <MainWrapper>{children}</MainWrapper>
       </body>
     </html>
   );

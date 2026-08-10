@@ -1,205 +1,261 @@
 'use client';
 
-import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
-  Menu, X, BarChart2, BookOpen, LayoutDashboard,
-  Upload, LogIn, LogOut, ChevronRight, Cpu, Swords, User,
+  Home, Swords, Dumbbell, BrainCircuit, Wrench,
+  LogIn, LogOut, Flame,
+  ChevronLeft, ChevronRight,
+  // Train icons
+  Target, RefreshCw, ShieldAlert, RotateCcw, TrendingUp,
+  // Supercoach icons
+  CalendarDays, FileBarChart2, MessageSquare,
+  // Tools icons
+  FileCog, LayoutPanelLeft, PenSquare, Cpu, Calculator,
 } from 'lucide-react';
 import { useAuthStore } from '@/store/authStore';
+import { useUIStore } from '@/store/uiStore';
+import { DropRight, DropSection } from './DropRight';
 
-const NAV = [
-  { href: '/play',      label: 'Play',       icon: Swords,          desc: 'Play vs AI bots'      },
-  { href: '/analysis',  label: 'Analysis',   icon: BarChart2,       desc: 'Analyze any position' },
-  { href: '/dashboard', label: 'My Games',   icon: LayoutDashboard, desc: 'Game history & stats' },
-  { href: '/openings',  label: 'Openings',   icon: BookOpen,        desc: 'Opening explorer'     },
-  { href: '/import',    label: 'Import PGN', icon: Upload,          desc: 'Import a game file'   },
+// ── Flyout configs ────────────────────────────────────────────────────────────
+
+const TRAIN_SECTIONS: DropSection[] = [
+  {
+    heading: 'Tactics',
+    items: [
+      { href: '/train/puzzles',    icon: Target,    label: 'Puzzles',    desc: 'Curated puzzles, unlimited. Elo-tracked. Global leaderboard.' },
+      { href: '/train/woodpecker', icon: RefreshCw, label: 'Woodpecker', desc: 'Spaced-repetition cycles. Retrain every miss.' },
+    ],
+  },
+  {
+    heading: 'Blunders',
+    items: [
+      { href: '/train/blunder-shield',   icon: ShieldAlert, label: 'Blunder Shield',   desc: 'Spot the blunder before it costs you. Trained on your losses.' },
+      { href: '/train/blunder-training', icon: RotateCcw,   label: 'Blunder Training', desc: 'Replay every mistake with the coach in your ear.' },
+    ],
+  },
+  {
+    heading: 'Conversion',
+    items: [
+      { href: '/train/conversion', icon: TrendingUp, label: 'Conversion Trainer', desc: "Won the position, lost the game? Drill the moments you let it slip." },
+    ],
+  },
 ];
 
-export function Sidebar() {
-  const [open, setOpen] = useState(false);
+const SUPERCOACH_SECTIONS: DropSection[] = [
+  {
+    heading: 'Overview',
+    items: [
+      { href: '/supercoach/today',  icon: CalendarDays,   label: 'Today',  desc: "Yesterday's games scored against your 30 day baseline." },
+      { href: '/supercoach/report', icon: FileBarChart2,  label: 'Report', desc: 'Five-section deep dive. Blunders, discipline, tactics, conversion, preparation.' },
+      { href: '/supercoach/chat',   icon: MessageSquare,  label: 'Chat',   desc: 'Metrics coach over your data. Ask anything.', tag: 'BETA' },
+    ],
+  },
+];
+
+const TOOLS_SECTIONS: DropSection[] = [
+  {
+    heading: 'Analysis',
+    items: [
+      { href: '/analysis',        icon: LayoutPanelLeft, label: 'Analysis Board',  desc: 'Free analysis board with engine evaluation.' },
+      { href: '/import',          icon: FileCog,         label: 'Game Review',     desc: 'Import a game and walk it move by move with the engine.' },
+      { href: '/tools/editor',    icon: PenSquare,       label: 'Board Editor',    desc: 'Drag-and-drop position editor. Export FEN/PGN.' },
+      { href: '/tools/next-move', icon: Cpu,             label: 'Next Move',       desc: 'Engine-best continuation from any FEN.' },
+      { href: '/tools/elo',       icon: Calculator,      label: 'Elo Calculator',  desc: 'Estimate rating change from any result.' },
+    ],
+  },
+];
+
+// ── Constants ─────────────────────────────────────────────────────────────────
+
+const DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+const ACTIVE_DAYS = [true, true, true, true, true, false, false];
+const STREAK = 5;
+
+// ── NavItem ───────────────────────────────────────────────────────────────────
+
+function NavItem({ href, label, icon: Icon, collapsed }: {
+  href: string; label: string; icon: React.ElementType; collapsed: boolean;
+}) {
   const pathname = usePathname();
-  const router = useRouter();
+  const active = pathname === href || (href !== '/' && pathname.startsWith(href));
+
+  return (
+    <Link
+      href={href}
+      title={collapsed ? label : undefined}
+      className={`relative flex items-center h-9 transition-all ${
+        collapsed ? 'justify-center px-0' : 'gap-3 px-3'
+      } ${
+        active
+          ? 'text-[#e8400c] bg-[#1a0a06]'
+          : 'text-zinc-500 hover:text-zinc-100 hover:bg-[#161616]'
+      }`}
+    >
+      {active && <span className="absolute left-0 top-0 h-full w-0.5 bg-[#e8400c]" />}
+      <Icon size={15} strokeWidth={active ? 2 : 1.75} className="shrink-0" />
+      {!collapsed && <span className="text-xs font-medium truncate">{label}</span>}
+    </Link>
+  );
+}
+
+// ── Sidebar ───────────────────────────────────────────────────────────────────
+
+export function Sidebar() {
   const { user, clearAuth } = useAuthStore();
+  const { sidebarCollapsed: collapsed, toggleSidebar } = useUIStore();
+  const router = useRouter();
 
   function logout() {
     clearAuth();
-    setOpen(false);
     router.push('/login');
   }
 
   return (
-    <>
-      {/* Fixed icon rail */}
-      <aside className="fixed left-0 top-0 h-full w-14 bg-[#0a0a0a] border-r border-[#1f1f1f] flex flex-col items-center py-3 z-40">
-        <button
-          onClick={() => setOpen(true)}
-          className="w-9 h-9 flex items-center justify-center text-zinc-500 hover:text-zinc-100 hover:bg-[#161616] transition-all mb-3"
-        >
-          <Menu size={16} strokeWidth={1.75} />
-        </button>
+    <aside
+      className={`fixed left-0 top-0 h-full flex flex-col bg-[#0d0d0d] border-r border-[#1f1f1f] z-40 transition-all duration-200 ${
+        collapsed ? 'w-14' : 'w-52'
+      }`}
+    >
+      {/* Toggle — right border, vertically centered */}
+      <button
+        onClick={toggleSidebar}
+        title={collapsed ? 'Expand' : 'Collapse'}
+        className="absolute -right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-[#e8400c] border border-[#ff5a2a] flex items-center justify-center text-white hover:bg-[#ff4d1a] transition-all z-50 shadow-md shadow-[#e8400c]/30"
+      >
+        {collapsed
+          ? <ChevronRight size={11} strokeWidth={2} />
+          : <ChevronLeft size={11} strokeWidth={2} />
+        }
+      </button>
 
-        <Link href="/" className="mb-5 flex items-center justify-center w-9 h-9 hover:bg-[#161616] transition-colors">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.png" alt="DeepChess" width={24} height={24} style={{ display: 'block', background: '#0a0a0a' }} />
-        </Link>
-
-        <div className="w-5 h-px bg-[#1f1f1f] mb-3" />
-
-        <nav className="flex flex-col items-center gap-0.5 flex-1 w-full px-2">
-          {NAV.map(({ href, label, icon: Icon }) => {
-            const active = pathname.startsWith(href);
-            return (
-              <Link key={href} href={href} title={label}
-                className={`relative w-full h-9 flex items-center justify-center transition-all ${
-                  active ? 'text-[#e8400c] bg-[#1a0a06]' : 'text-zinc-600 hover:text-zinc-200 hover:bg-[#161616]'
-                }`}
-              >
-                {active && <span className="absolute left-0 top-0 h-full w-0.5 bg-[#e8400c]" />}
-                <Icon size={16} strokeWidth={active ? 2 : 1.75} />
-              </Link>
-            );
-          })}
-        </nav>
-
-        <div className="flex flex-col items-center gap-0.5 w-full px-2">
-          <div className="w-5 h-px bg-[#1f1f1f] mb-2" />
-          {user ? (
-            <button
-              title={user.username}
-              onClick={() => setOpen(true)}
-              className="w-full h-9 flex items-center justify-center transition-all hover:bg-[#161616]"
-            >
-              <div className="w-6 h-6 bg-[#e8400c] flex items-center justify-center text-[10px] font-bold text-white">
-                {user.username[0].toUpperCase()}
-              </div>
-            </button>
-          ) : (
-            <Link href="/login" title="Sign In"
-              className="w-full h-9 flex items-center justify-center text-zinc-600 hover:text-zinc-200 hover:bg-[#161616] transition-all"
-            >
-              <LogIn size={16} strokeWidth={1.75} />
-            </Link>
-          )}
-        </div>
-      </aside>
-
-      {/* Backdrop */}
-      <div
-        onClick={() => setOpen(false)}
-        className={`fixed inset-0 z-50 bg-black/70 backdrop-blur-sm transition-opacity duration-200 ${
-          open ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+      {/* Header */}
+      <Link
+        href="/"
+        className={`flex items-center h-14 border-b border-[#1f1f1f] shrink-0 hover:bg-[#131313] transition-colors overflow-hidden ${
+          collapsed ? 'justify-center px-0' : 'gap-3 px-3'
         }`}
-      />
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/logo.png" alt="DeepChess" width={26} height={26} className="shrink-0 rounded" style={{ background: '#0d0d0d' }} />
+        {!collapsed && (
+          <span className="text-sm font-bold tracking-widest uppercase text-zinc-100 whitespace-nowrap">
+            Deep<span className="text-[#e8400c]">Chess</span>
+          </span>
+        )}
+      </Link>
 
-      {/* Drawer */}
-      <div className={`fixed left-0 top-0 h-full w-72 bg-[#0d0d0d] border-r border-[#1f1f1f] z-50 flex flex-col transition-transform duration-200 ease-out ${
-        open ? 'translate-x-0' : '-translate-x-full'
-      }`}>
-        {/* Header */}
-        <div className="h-14 flex items-center justify-between px-4 border-b border-[#1f1f1f] shrink-0">
-          <Link href="/" onClick={() => setOpen(false)} className="flex items-center gap-3">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo.png" alt="DeepChess" width={26} height={26} style={{ display: 'block', background: '#0d0d0d' }} />
-            <div className="flex flex-col">
-              <span className="text-sm font-bold tracking-widest uppercase text-zinc-100 leading-tight">
-                Deep<span className="text-[#e8400c]">Chess</span>
-              </span>
-              <span className="text-[9px] text-zinc-600 tracking-wider uppercase">AI Analysis Platform</span>
-            </div>
-          </Link>
-          <button onClick={() => setOpen(false)}
-            className="w-7 h-7 flex items-center justify-center text-zinc-600 hover:text-zinc-200 hover:bg-[#1a1a1a] transition-all"
-          >
-            <X size={14} strokeWidth={1.75} />
-          </button>
-        </div>
+      {/* Home */}
+      <div className="border-b border-[#1f1f1f]">
+        <NavItem href="/" label="Home" icon={Home} collapsed={collapsed} />
+      </div>
 
-        {/* User card */}
-        {user ? (
-          <div className="px-4 py-3 border-b border-[#1f1f1f] flex items-center gap-3">
-            <div className="w-8 h-8 bg-[#e8400c] flex items-center justify-center text-sm font-bold text-white shrink-0">
-              {user.username[0].toUpperCase()}
+      {/* Primary nav */}
+      <nav className="flex flex-col border-b border-[#1f1f1f] py-1 overflow-y-auto flex-1">
+        {!collapsed && (
+          <span className="px-3 pt-1.5 pb-1 text-[9px] font-semibold uppercase tracking-widest text-zinc-700">
+            Menu
+          </span>
+        )}
+        <NavItem href="/play" label="Play" icon={Swords} collapsed={collapsed} />
+        <DropRight
+          collapsed={collapsed}
+          triggerIcon={Dumbbell}
+          triggerLabel="Train"
+          triggerHref="/train"
+          panelTitle="Training Modes"
+          sections={TRAIN_SECTIONS}
+        />
+        <DropRight
+          collapsed={collapsed}
+          triggerIcon={BrainCircuit}
+          triggerLabel="Supercoach"
+          triggerHref="/supercoach"
+          panelTitle="Supercoach"
+          sections={SUPERCOACH_SECTIONS}
+        />
+        <DropRight
+          collapsed={collapsed}
+          triggerIcon={Wrench}
+          triggerLabel="Tools"
+          triggerHref="/tools"
+          panelTitle="Tools"
+          sections={TOOLS_SECTIONS}
+        />
+      </nav>
+
+      {/* Bottom */}
+      <div className="shrink-0">
+
+        {/* Day streak — expanded only */}
+        {!collapsed && (
+          <div className="mx-3 mb-3 p-3 rounded-xl bg-[#111] border border-[#1f1f1f]">
+            <div className="flex items-center justify-between mb-2.5">
+              <div className="flex items-center gap-1.5">
+                <Flame size={11} strokeWidth={2} className="text-[#e8400c]" />
+                <span className="text-[9px] font-semibold uppercase tracking-widest text-zinc-500">
+                  Day Streak
+                </span>
+              </div>
+              <span className="font-mono text-xs font-bold text-[#e8400c]">{STREAK}</span>
             </div>
-            <div className="flex flex-col min-w-0">
-              <span className="text-xs font-semibold text-zinc-100 truncate">{user.username}</span>
-              <span className="text-[10px] text-zinc-600 truncate">{user.email}</span>
+            <div className="flex items-center justify-between">
+              {DAYS.map((d, i) => (
+                <div
+                  key={i}
+                  className={`w-6 h-6 rounded-md flex items-center justify-center text-[8px] font-bold transition-colors ${
+                    ACTIVE_DAYS[i]
+                      ? 'bg-[#e8400c] text-white shadow-sm shadow-[#e8400c33]'
+                      : 'bg-[#1a1a1a] text-zinc-700'
+                  }`}
+                >
+                  {d}
+                </div>
+              ))}
             </div>
           </div>
-        ) : (
-          <Link href="/login" onClick={() => setOpen(false)}
-            className="px-4 py-3 border-b border-[#1f1f1f] flex items-center gap-3 hover:bg-[#161616] transition-colors"
-          >
-            <div className="w-8 h-8 border border-[#1f1f1f] flex items-center justify-center text-zinc-600">
-              <User size={14} strokeWidth={1.75} />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-xs font-medium text-zinc-400">Not signed in</span>
-              <span className="text-[10px] text-[#e8400c]">Sign in or register →</span>
-            </div>
-          </Link>
         )}
 
-        {/* Nav */}
-        <nav className="flex flex-col flex-1 py-4 px-3 overflow-y-auto">
-          <p className="px-2 mb-2 text-[9px] font-semibold uppercase tracking-widest text-zinc-700">Main Menu</p>
-          {NAV.map(({ href, label, desc, icon: Icon }) => {
-            const active = pathname.startsWith(href);
-            return (
-              <Link key={href} href={href} onClick={() => setOpen(false)}
-                className={`relative flex items-center gap-3 px-3 py-2.5 mb-0.5 transition-all group ${
-                  active ? 'bg-[#1a0a06] text-[#e8400c]' : 'text-zinc-400 hover:text-zinc-100 hover:bg-[#161616]'
-                }`}
-              >
-                {active && <span className="absolute left-0 top-0 h-full w-0.5 bg-[#e8400c]" />}
-                <span className={`shrink-0 ${active ? 'text-[#e8400c]' : 'text-zinc-600 group-hover:text-zinc-400'}`}>
-                  <Icon size={15} strokeWidth={active ? 2 : 1.75} />
-                </span>
-                <div className="flex flex-col min-w-0">
-                  <span className="text-xs font-medium leading-tight">{label}</span>
-                  <span className={`text-[10px] leading-tight truncate ${active ? 'text-[#a83008]' : 'text-zinc-600'}`}>{desc}</span>
-                </div>
-                <ChevronRight size={12} strokeWidth={1.5}
-                  className={`ml-auto shrink-0 transition-opacity ${active ? 'opacity-100 text-[#e8400c]' : 'opacity-0 group-hover:opacity-40'}`}
-                />
-              </Link>
-            );
-          })}
-
-          <div className="mt-4 mx-2 px-3 py-3 bg-[#111] border border-[#1f1f1f] flex items-center gap-3">
-            <Cpu size={14} strokeWidth={1.5} className="text-[#e8400c] shrink-0" />
-            <div className="flex flex-col">
-              <span className="text-[10px] font-medium text-zinc-300">Nemotron Ultra</span>
-              <span className="text-[9px] text-zinc-600">NVIDIA NIM · Streaming</span>
-            </div>
-            <span className="ml-auto w-1.5 h-1.5 bg-emerald-500 shrink-0" />
-          </div>
-        </nav>
-
-        {/* Footer */}
-        <div className="border-t border-[#1f1f1f] px-3 py-3 flex flex-col gap-0.5 shrink-0">
+        {/* User / auth */}
+        <div className="border-t border-[#1f1f1f]">
           {user ? (
-            <button onClick={logout}
-              className="flex items-center gap-3 px-3 py-2.5 text-zinc-400 hover:text-red-400 hover:bg-[#161616] transition-all group w-full text-left"
+            <button
+              onClick={logout}
+              title={collapsed ? user.username : undefined}
+              className={`w-full flex items-center h-14 text-zinc-400 hover:bg-[#161616] transition-all group ${
+                collapsed ? 'justify-center px-0' : 'gap-3 px-4'
+              }`}
             >
-              <LogOut size={15} strokeWidth={1.75} className="text-zinc-600 group-hover:text-red-400" />
-              <span className="text-xs font-medium">Sign Out</span>
+              {/* Avatar */}
+              <div className="w-8 h-8 rounded-full bg-[#e8400c] flex items-center justify-center text-[11px] font-bold text-white shrink-0 ring-2 ring-[#2a2a2a] group-hover:ring-[#e8400c]/40 transition-all">
+                {user.username[0].toUpperCase()}
+              </div>
+              {/* Name + logout — expanded only */}
+              {!collapsed && (
+                <>
+                  <span className="text-xs font-semibold text-zinc-200 truncate flex-1 text-left">
+                    {user.username}
+                  </span>
+                  <LogOut size={12} strokeWidth={1.75} className="shrink-0 text-zinc-700 opacity-0 group-hover:opacity-100 group-hover:text-red-400 transition-all" />
+                </>
+              )}
             </button>
           ) : (
-            <Link href="/login" onClick={() => setOpen(false)}
-              className="flex items-center gap-3 px-3 py-2.5 text-zinc-400 hover:text-zinc-100 hover:bg-[#161616] transition-all group"
+            <Link
+              href="/login"
+              title={collapsed ? 'Sign In' : undefined}
+              className={`flex items-center h-14 text-zinc-500 hover:text-zinc-100 hover:bg-[#161616] transition-all ${
+                collapsed ? 'justify-center px-0' : 'gap-3 px-4'
+              }`}
             >
-              <LogIn size={15} strokeWidth={1.75} className="text-zinc-600 group-hover:text-zinc-400" />
-              <span className="text-xs font-medium">Sign In</span>
+              <div className="w-8 h-8 rounded-full border border-[#2a2a2a] flex items-center justify-center shrink-0">
+                <LogIn size={13} strokeWidth={1.75} />
+              </div>
+              {!collapsed && <span className="text-xs font-medium">Sign In</span>}
             </Link>
           )}
-          <div className="px-3 pt-2 flex items-center justify-between">
-            <p className="text-[9px] text-zinc-700 uppercase tracking-widest">v1.0.0</p>
-            <p className="text-[9px] text-zinc-700">Nemotron · Stockfish 16</p>
-          </div>
         </div>
       </div>
-    </>
+    </aside>
   );
 }
