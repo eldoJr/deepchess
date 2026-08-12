@@ -6,6 +6,8 @@ import {
   Home, Swords, Dumbbell, BrainCircuit, Wrench,
   LogIn, LogOut, Flame,
   ChevronLeft, ChevronRight,
+  // Play icons
+  Bot, GraduationCap,
   // Train icons
   Target, RefreshCw, ShieldAlert, RotateCcw, TrendingUp,
   // Supercoach icons
@@ -15,9 +17,20 @@ import {
 } from 'lucide-react';
 import { useAuthStore } from '@/store/authStore';
 import { useUIStore } from '@/store/uiStore';
+import { useDashboard } from '@/hooks/useDashboard';
 import { DropRight, DropSection } from './DropRight';
 
 // ── Flyout configs ────────────────────────────────────────────────────────────
+
+const PLAY_SECTIONS: DropSection[] = [
+  {
+    heading: 'Game Modes',
+    items: [
+      { href: '/play',       icon: Bot,           label: 'Play vs Bot',   desc: '10 AI opponents from 100 to 3200 Elo. Pick your challenge.' },
+      { href: '/play/coach', icon: GraduationCap, label: 'Play vs Coach', desc: 'Play with real-time move coaching. Every decision explained.', tag: 'NEW' },
+    ],
+  },
+];
 
 const TRAIN_SECTIONS: DropSection[] = [
   {
@@ -66,12 +79,6 @@ const TOOLS_SECTIONS: DropSection[] = [
   },
 ];
 
-// ── Constants ─────────────────────────────────────────────────────────────────
-
-const DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-const ACTIVE_DAYS = [true, true, true, true, true, false, false];
-const STREAK = 5;
-
 // ── NavItem ───────────────────────────────────────────────────────────────────
 
 function NavItem({ href, label, icon: Icon, collapsed }: {
@@ -101,10 +108,16 @@ function NavItem({ href, label, icon: Icon, collapsed }: {
 
 // ── Sidebar ───────────────────────────────────────────────────────────────────
 
+const DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+
 export function Sidebar() {
   const { user, clearAuth } = useAuthStore();
   const { sidebarCollapsed: collapsed, toggleSidebar } = useUIStore();
+  const { data } = useDashboard();
   const router = useRouter();
+
+  const streak = data?.stats.streakCurrent ?? 0;
+  const activeDays: boolean[] = data?.stats.streakDays ?? Array(7).fill(false);
 
   function logout() {
     clearAuth();
@@ -157,7 +170,14 @@ export function Sidebar() {
             Menu
           </span>
         )}
-        <NavItem href="/play" label="Play" icon={Swords} collapsed={collapsed} />
+        <DropRight
+          collapsed={collapsed}
+          triggerIcon={Swords}
+          triggerLabel="Play"
+          triggerHref="/play"
+          panelTitle="Play"
+          sections={PLAY_SECTIONS}
+        />
         <DropRight
           collapsed={collapsed}
           triggerIcon={Dumbbell}
@@ -197,14 +217,14 @@ export function Sidebar() {
                   Day Streak
                 </span>
               </div>
-              <span className="font-mono text-xs font-bold text-[#e8400c]">{STREAK}</span>
+              <span className="font-mono text-xs font-bold text-[#e8400c]">{streak}</span>
             </div>
             <div className="flex items-center justify-between">
               {DAYS.map((d, i) => (
                 <div
                   key={i}
                   className={`w-6 h-6 rounded-md flex items-center justify-center text-[8px] font-bold transition-colors ${
-                    ACTIVE_DAYS[i]
+                    activeDays[i]
                       ? 'bg-[#e8400c] text-white shadow-sm shadow-[#e8400c33]'
                       : 'bg-[#1a1a1a] text-zinc-700'
                   }`}

@@ -1,42 +1,131 @@
-import { useState, useRef, useCallback } from 'react';
-import { useGameStore } from '@/store/gameStore';
-import { apiClient } from '@/lib/api/client';
+'use client';
+
+import { useRef, useState, useCallback, useEffect } from 'react';
+
+export interface EngineResult {
+  eval: number;        // centipawns (positive = white advantage)
+  mate: number | null; // moves to mate, null if not mate
+  depth: number;
+  bestMove: string;    // UCI e.g. "e2e4"
+  pv: string;          // principal variation UCI string
+}
+
+export interface TopLine {
+  eval: number;
+  mate: number | null;
+  pv: string;
+  multipv: number;
+}
 
 export function useStockfish() {
-  const [isAnalyzing, setIsAnalyzing] = useState(false);
   const workerRef = useRef<Worker | null>(null);
-  const { setAnalysis } = useGameStore();
+  const [ready, setReady] = useState(false);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [result, setResult] = useState<EngineResult | null>(null);
+  const [lines, setLines] = useState<TopLine[]>([]);
+  const pendingRef = useRef<{ fen: string; depth: number } | null>(null);
 
-  const startAnalysis = useCallback(async (fen: string, depth = 20) => {
-    setIsAnalyzing(true);
+  // Boot worker once
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const worker = new Worker('/stockfish.js');
+    workerRef.current = worker;
 
-    if (!workerRef.current) {
-      workerRef.current = new Worker('/stockfish.js');
-    }
+    let uciOk = false;
 
-    const worker = workerRef.current;
+    worker.onmessage = (e: MessageEvent<string>) => {
+      const msg = e.data;
 
-    worker.postMessage('uci');
-    worker.postMessage(`position fen ${fen}`);
-    worker.postMessage(`go depth ${depth}`);
+      if (msg === 'uciok') {
+        worker.postMessage('setoption name MultiPV value 3');
+        worker.postMessage('isready');
+        return;
+      }
 
-    worker.onmessage = async (e: MessageEvent<string>) => {
-      if (!e.data.startsWith('bestmove')) return;
+      if (msg === 'readyok') {
+        uciOk = true;
+        setReady(true);
+        // If a position was queued before ready
+        if (pendingRef.current) {
+          const { fen, depth } = pendingRef.current;
+          pendingRef.current = null;
+          _go(worker, fen, depth);
+        }
+        return;
+      }
 
-      const bestMove = e.data.split(' ')[1];
-      setIsAnalyzing(false);
+      if (!uciOk) return;
 
-      try {
-        const result = await apiClient.post<{ evaluation: number; bestMove: string; explanation: string }>(
-          '/analysis/position',
-          { fen, depth }
-        );
-        setAnalysis({ ...result, bestMove });
-      } catch {
-        setAnalysis({ evaluation: 0, bestMove });
+      // Parse info lines
+      if (msg.startsWith('info') && msg.includes(' pv ')) {
+        const multipvMatch = msg.match(/multipv (\d+)/);
+        const depthMatch   = msg.match(/ depth (\d+)/);
+        const pvMatch      = msg.match(/ pv (.+)/);
+        const cpMatch      = msg.match(/ score cp (-?\d+)/);
+        const mateMatch    = msg.match(/ score mate (-?\d+)/);
+
+        if (!pvMatch) return;
+        const multipv = multipvMatch ? parseInt(multipvMatch[1]) : 1;
+        const depth   = depthMatch   ? parseInt(depthMatch[1])   : 0;
+        const pv      = pvMatch[1].trim();
+        const evalCp  = cpMatch   ? parseInt(cpMatch[1])   : 0;
+        const mate    = mateMatch ? parseInt(mateMatch[1]) : null;
+
+        setLines((prev) => {
+          const next = [...prev];
+          next[multipv - 1] = { eval: evalCp, mate, pv, multipv };
+          return next;
+        });
+
+        if (multipv === 1) {
+          setResult((prev) => ({
+            eval: evalCp,
+            mate,
+            depth,
+            bestMove: prev?.bestMove ?? pv.split(' ')[0],
+            pv,
+          }));
+        }
+        return;
+      }
+
+      if (msg.startsWith('bestmove')) {
+        const bestMove = msg.split(' ')[1] ?? '';
+        setResult((prev) => prev ? { ...prev, bestMove } : { eval: 0, mate: null, depth: 0, bestMove, pv: '' });
+        setAnalyzing(false);
       }
     };
-  }, [setAnalysis]);
 
-  return { isAnalyzing, startAnalysis };
+    worker.postMessage('uci');
+
+    return () => {
+      worker.postMessage('quit');
+      worker.terminate();
+    };
+  }, []);
+
+  function _go(worker: Worker, fen: string, depth: number) {
+    setAnalyzing(true);
+    setLines([]);
+    worker.postMessage('stop');
+    worker.postMessage(`position fen ${fen}`);
+    worker.postMessage(`go depth ${depth}`);
+  }
+
+  const analyze = useCallback((fen: string, depth = 18) => {
+    const worker = workerRef.current;
+    if (!worker) return;
+    if (!ready) {
+      pendingRef.current = { fen, depth };
+      return;
+    }
+    _go(worker, fen, depth);
+  }, [ready]);
+
+  const stop = useCallback(() => {
+    workerRef.current?.postMessage('stop');
+    setAnalyzing(false);
+  }, []);
+
+  return { ready, analyzing, result, lines, analyze, stop };
 }

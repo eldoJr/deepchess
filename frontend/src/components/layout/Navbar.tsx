@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import Image from 'next/image';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
+import { useAuthStore } from '@/store/authStore';
 
 const links = [
   { href: '/analysis', label: 'Analysis' },
@@ -12,6 +13,8 @@ const links = [
 
 export function Navbar() {
   const pathname = usePathname();
+  const router = useRouter();
+  const { user, clearAuth } = useAuthStore();
 
   return (
     <header className="border-b border-surface-border bg-[#0a0a0a] sticky top-0 z-50">
@@ -58,12 +61,21 @@ export function Navbar() {
           >
             Import PGN
           </Link>
-          <Link
-            href="/login"
-            className="text-xs font-medium bg-primary hover:bg-primary-hover text-white transition-colors px-4 h-7 flex items-center"
-          >
-            Sign In
-          </Link>
+          {user ? (
+            <button
+              onClick={() => { clearAuth(); router.push('/login'); }}
+              className="text-xs font-medium text-zinc-400 hover:text-zinc-100 transition-colors px-4 h-7 flex items-center border border-surface-border hover:border-zinc-600"
+            >
+              {user.username} · Sign Out
+            </button>
+          ) : (
+            <Link
+              href="/login"
+              className="text-xs font-medium bg-primary hover:bg-primary-hover text-white transition-colors px-4 h-7 flex items-center"
+            >
+              Sign In
+            </Link>
+          )}
         </div>
       </div>
     </header>

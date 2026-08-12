@@ -1,40 +1,47 @@
+import { useProgressStore } from '@/store/progressStore';
+
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api';
 
 function getToken(): string | null {
   if (typeof window === 'undefined') return null;
-  // Read from Zustand persist store
   try {
     const raw = localStorage.getItem('deepchess-auth');
     if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed?.state?.token ?? null;
+    return JSON.parse(raw)?.state?.token ?? null;
   } catch {
     return null;
   }
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const { start, done } = useProgressStore.getState();
+  start();
+
   const token = getToken();
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  try {
+    const res = await fetch(`${BASE}${path}`, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
 
-  const text = await res.text();
-  let data: any;
-  try { data = JSON.parse(text); } catch { data = { error: text || res.statusText }; }
+    const text = await res.text();
+    let data: any;
+    try { data = JSON.parse(text); } catch { data = { error: text || res.statusText }; }
 
-  if (!res.ok) throw new Error(data?.error ?? 'Request failed');
-  return data as T;
+    if (!res.ok) throw new Error(data?.error ?? 'Request failed');
+    return data as T;
+  } finally {
+    done();
+  }
 }
 
 export const apiClient = {
-  get:    <T>(path: string)                  => request<T>('GET',    path),
-  post:   <T>(path: string, body: unknown)   => request<T>('POST',   path, body),
-  delete: <T>(path: string)                  => request<T>('DELETE', path),
-  patch:  <T>(path: string, body: unknown)   => request<T>('PATCH',  path, body),
+  get:    <T>(path: string)                => request<T>('GET',    path),
+  post:   <T>(path: string, body: unknown) => request<T>('POST',   path, body),
+  delete: <T>(path: string)                => request<T>('DELETE', path),
+  patch:  <T>(path: string, body: unknown) => request<T>('PATCH',  path, body),
 };

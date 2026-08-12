@@ -1,105 +1,183 @@
 'use client';
 
-import { useRef, useState, useEffect } from 'react';
-import { SendHorizonal, Bot, Sparkles } from 'lucide-react';
+import { useRef, useState, useEffect, useCallback } from 'react';
+import { Send, BrainCircuit, Square } from 'lucide-react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
-interface Message {
-  role: 'user' | 'assistant';
-  content: string;
+interface Message { role: 'user' | 'assistant'; content: string; streaming?: boolean; }
+
+const BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api';
+
+function getToken(): string | null {
+  try { return JSON.parse(localStorage.getItem('deepchess-auth') ?? '{}')?.state?.token ?? null; }
+  catch { return null; }
 }
 
 const SUGGESTIONS = [
   'What is the best plan here?',
-  'Explain the last move',
-  'What are the key weaknesses?',
+  'Explain the key weaknesses.',
+  'What are the tactical ideas?',
 ];
 
-export function ChatPanel() {
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      role: 'assistant',
-      content: "I'm your AI chess coach. Ask me anything about the current position — plans, tactics, weaknesses, or move explanations.",
-    },
-  ]);
+interface ChatPanelProps {
+  fen: string;
+}
+
+export function ChatPanel({ fen }: ChatPanelProps) {
+  const [messages, setMessages] = useState<Message[]>([{
+    role: 'assistant',
+    content: "I'm your AI coach. Ask me anything about the current position.",
+  }]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const abortRef  = useRef<AbortController | null>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  function send(text?: string) {
-    const question = (text ?? input).trim();
-    if (!question) return;
+  const send = useCallback(async (text?: string) => {
+    const content = (text ?? input).trim();
+    if (!content || loading) return;
     setInput('');
-    setMessages((prev) => [...prev, { role: 'user', content: question }]);
+
+    const userMsg: Message = { role: 'user', content };
+    const asstMsg: Message = { role: 'assistant', content: '', streaming: true };
+    setMessages((p) => [...p, userMsg, asstMsg]);
     setLoading(true);
 
-    setTimeout(() => {
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: 'assistant',
-          content: 'In this position, White has a slight advantage due to better piece coordination and control of the center. The key plan is to advance the d-pawn and activate the rooks on the open files.',
+    abortRef.current = new AbortController();
+    const token = getToken();
+
+    try {
+      const res = await fetch(`${BASE}/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
-      ]);
+        body: JSON.stringify({
+          fen,
+          messages: [...messages, userMsg].map((m) => ({ role: m.role, content: m.content })),
+        }),
+        signal: abortRef.current.signal,
+      });
+
+      if (!res.ok || !res.body) throw new Error();
+
+      const reader  = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split('\n');
+        buf = lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue;
+          const raw = line.slice(6).trim();
+          if (raw === '[DONE]') break;
+          try {
+            const { content: chunk } = JSON.parse(raw);
+            if (chunk) setMessages((p) => {
+              const next = [...p];
+              const last = next[next.length - 1];
+              if (last?.role === 'assistant') next[next.length - 1] = { ...last, content: last.content + chunk };
+              return next;
+            });
+          } catch { /* skip */ }
+        }
+      }
+    } catch (err: any) {
+      if (err.name === 'AbortError') return;
+      setMessages((p) => {
+        const next = [...p];
+        const last = next[next.length - 1];
+        if (last?.role === 'assistant') next[next.length - 1] = { ...last, content: last.content || 'Connection error.', streaming: false };
+        return next;
+      });
+    } finally {
+      setMessages((p) => {
+        const next = [...p];
+        const last = next[next.length - 1];
+        if (last?.role === 'assistant') next[next.length - 1] = { ...last, streaming: false };
+        return next;
+      });
       setLoading(false);
-    }, 1200);
+    }
+  }, [input, loading, messages, fen]);
+
+  function stop() {
+    abortRef.current?.abort();
+    setLoading(false);
+    setMessages((p) => {
+      const next = [...p];
+      const last = next[next.length - 1];
+      if (last?.streaming) next[next.length - 1] = { ...last, streaming: false };
+      return next;
+    });
   }
+
+  const showSuggestions = messages.length <= 1 && !loading;
 
   return (
     <div className="flex flex-col h-full min-h-0">
       {/* Header */}
-      <div className="px-4 h-10 flex items-center gap-2 border-b border-surface-border shrink-0">
-        <Bot size={12} strokeWidth={1.75} className="text-zinc-500" />
+      <div className="px-4 h-10 flex items-center gap-2 border-b border-[#1f1f1f] shrink-0">
+        <BrainCircuit size={12} strokeWidth={1.75} className="text-[#e8400c]" />
         <span className="text-[10px] font-semibold tracking-widest uppercase text-zinc-500">AI Coach</span>
-        <span className="ml-auto w-1.5 h-1.5 bg-[#e8400c] animate-pulse" />
+        <span className="ml-auto w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
       </div>
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto px-4 py-3 flex flex-col gap-3 min-h-0">
+      <div className="flex-1 overflow-y-auto px-3 py-3 flex flex-col gap-3 min-h-0">
         {messages.map((m, i) => (
           <div key={i} className={`flex flex-col gap-1 ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
-            <span className="text-[9px] uppercase tracking-widest text-zinc-600 flex items-center gap-1">
-              {m.role === 'assistant' && <Sparkles size={8} className="text-[#e8400c]" />}
-              {m.role === 'user' ? 'You' : 'DeepChess AI'}
-            </span>
-            <div className={`text-xs leading-relaxed px-3 py-2 max-w-[90%] ${
-              m.role === 'user'
-                ? 'bg-[#e8400c] text-white'
-                : 'bg-[#161616] border border-[#222] text-zinc-300'
-            }`}>
-              {m.content}
-            </div>
+            {m.role === 'user' ? (
+              <div className="bg-[#e8400c] text-white text-xs px-3 py-2 rounded-2xl rounded-br-sm max-w-[90%] leading-relaxed">
+                {m.content}
+              </div>
+            ) : (
+              <div className="bg-[#111] border border-[#1f1f1f] text-zinc-300 text-xs px-3 py-2 rounded-2xl rounded-tl-sm max-w-[95%] leading-relaxed">
+                {m.streaming && m.content === '' ? (
+                  <div className="flex items-center gap-1 py-0.5">
+                    {[0, 150, 300].map((d) => (
+                      <span key={d} className="w-1.5 h-1.5 rounded-full bg-zinc-600 animate-pulse" style={{ animationDelay: `${d}ms` }} />
+                    ))}
+                  </div>
+                ) : (
+                  <>
+                    <ReactMarkdown remarkPlugins={[remarkGfm]}
+                      components={{
+                        p: ({ children }) => <p className="mb-1.5 last:mb-0">{children}</p>,
+                        strong: ({ children }) => <strong className="font-semibold text-zinc-100">{children}</strong>,
+                        ul: ({ children }) => <ul className="mb-1.5 space-y-0.5 pl-3">{children}</ul>,
+                        li: ({ children }) => <li className="list-disc text-zinc-400">{children}</li>,
+                        code: ({ children }) => <code className="bg-[#1a1a1a] px-1 rounded text-[10px] font-mono text-[#e8400c]">{children}</code>,
+                      }}
+                    >
+                      {m.content}
+                    </ReactMarkdown>
+                    {m.streaming && <span className="inline-block w-0.5 h-3 bg-[#e8400c] ml-0.5 animate-pulse align-middle rounded-full" />}
+                  </>
+                )}
+              </div>
+            )}
           </div>
         ))}
-
-        {loading && (
-          <div className="flex flex-col gap-1 items-start">
-            <span className="text-[9px] uppercase tracking-widest text-zinc-600 flex items-center gap-1">
-              <Sparkles size={8} className="text-[#e8400c]" />
-              DeepChess AI
-            </span>
-            <div className="bg-[#161616] border border-[#222] px-3 py-2 flex items-center gap-1">
-              {[0, 1, 2].map((i) => (
-                <span key={i} className="w-1 h-1 bg-zinc-500 animate-bounce" style={{ animationDelay: `${i * 150}ms` }} />
-              ))}
-            </div>
-          </div>
-        )}
         <div ref={bottomRef} />
       </div>
 
       {/* Suggestions */}
-      {messages.length <= 1 && (
-        <div className="px-4 pb-2 flex flex-col gap-1 shrink-0">
+      {showSuggestions && (
+        <div className="px-3 pb-2 flex flex-col gap-1 shrink-0">
           {SUGGESTIONS.map((s) => (
-            <button
-              key={s}
-              onClick={() => send(s)}
-              className="text-left text-[10px] text-zinc-500 hover:text-zinc-300 border border-[#1f1f1f] hover:border-zinc-600 px-3 py-1.5 transition-colors"
-            >
+            <button key={s} onClick={() => send(s)}
+              className="text-left text-[10px] text-zinc-500 hover:text-zinc-300 border border-[#1f1f1f] hover:border-zinc-600 px-3 py-1.5 rounded-lg transition-colors">
               {s}
             </button>
           ))}
@@ -107,21 +185,25 @@ export function ChatPanel() {
       )}
 
       {/* Input */}
-      <div className="border-t border-surface-border flex items-center shrink-0">
+      <div className="border-t border-[#1f1f1f] flex items-center shrink-0 gap-1 px-2 py-2">
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && send()}
           placeholder="Ask about this position…"
-          className="flex-1 bg-transparent px-4 py-3 text-xs text-zinc-300 placeholder-zinc-600 outline-none"
+          className="flex-1 bg-[#111] border border-[#1f1f1f] focus:border-[#e8400c]/40 rounded-lg px-3 py-2 text-xs text-zinc-300 placeholder-zinc-700 outline-none transition-colors"
         />
-        <button
-          onClick={() => send()}
-          disabled={loading || !input.trim()}
-          className="px-4 h-full flex items-center justify-center text-[#e8400c] hover:text-[#ff4d1a] disabled:text-zinc-700 transition-colors border-l border-surface-border"
-        >
-          <SendHorizonal size={14} strokeWidth={1.75} />
-        </button>
+        {loading ? (
+          <button onClick={stop}
+            className="w-8 h-8 flex items-center justify-center bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg text-zinc-500 hover:text-zinc-300 transition-colors shrink-0">
+            <Square size={10} strokeWidth={2} className="fill-current" />
+          </button>
+        ) : (
+          <button onClick={() => send()} disabled={!input.trim()}
+            className="w-8 h-8 flex items-center justify-center bg-[#e8400c] hover:bg-[#ff4d1a] disabled:opacity-25 rounded-lg transition-colors shrink-0">
+            <Send size={12} strokeWidth={2} className="text-white" />
+          </button>
+        )}
       </div>
     </div>
   );
