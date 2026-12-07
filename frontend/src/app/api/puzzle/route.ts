@@ -74,13 +74,22 @@ async function fetchAndNormalize(url: string): Promise<LichessPuzzle | null> {
   }
 }
 
-export async function GET(req: NextRequest) {
-  const type = req.nextUrl.searchParams.get('type') ?? 'daily';
-  const url = type === 'daily'
-    ? 'https://lichess.org/api/puzzle/daily'
-    : 'https://lichess.org/api/puzzle/next';
+const PUZZLE_ID = /^[A-Za-z0-9]{3,12}$/;
 
+export async function GET(req: NextRequest) {
+  const id = req.nextUrl.searchParams.get('id');
+  if (id !== null && !PUZZLE_ID.test(id)) {
+    return NextResponse.json({ error: 'Invalid puzzle id' }, { status: 400 });
+  }
+  const type = req.nextUrl.searchParams.get('type') ?? 'daily';
+  const url = id
+    ? `https://lichess.org/api/puzzle/${id}`
+    : type === 'daily'
+      ? 'https://lichess.org/api/puzzle/daily'
+      : 'https://lichess.org/api/puzzle/next';
   const puzzle = await fetchAndNormalize(url);
-  if (!puzzle) return NextResponse.json({ error: 'Lichess unavailable' }, { status: 502 });
+  if (!puzzle) {
+    return NextResponse.json({ error: id ? 'Puzzle not found' : 'Lichess unavailable' }, { status: id ? 404 : 502 });
+  }
   return NextResponse.json(puzzle);
 }

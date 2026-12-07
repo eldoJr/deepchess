@@ -1,145 +1,188 @@
 'use client';
-
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { Eye, EyeOff } from 'lucide-react';
+import { ShowcaseBoard } from '@/components/board/ShowcaseBoard';
+import { Button, Field, Input, Reveal } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
-import { Eye, EyeOff, Loader2 } from 'lucide-react';
+import { EASE_EXPO, SPRING_UI } from '@/lib/motion';
+
+type Tab = 'login' | 'register';
+
+interface FieldErrors {
+  email?: string;
+  username?: string;
+  password?: string;
+}
+
+const TABS: readonly { value: Tab; label: string }[] = [
+  { value: 'login', label: 'Sign in' },
+  { value: 'register', label: 'Create account' },
+];
+
+function validate(tab: Tab, email: string, username: string, password: string): FieldErrors {
+  const errors: FieldErrors = {};
+  if (!/^\S+@\S+\.\S+$/.test(email.trim())) errors.email = 'Enter a valid email address.';
+  if (tab === 'register' && username.trim().length < 2) errors.username = 'Choose a username with at least 2 characters.';
+  if (password.length < (tab === 'register' ? 8 : 1)) errors.password = tab === 'register' ? 'Use at least 8 characters.' : 'Enter your password.';
+  return errors;
+}
 
 export default function LoginPage() {
-  const [tab, setTab] = useState<'login' | 'register'>('login');
+  const [tab, setTab] = useState<Tab>('login');
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [username, setUsername] = useState('');
-  const [showPw, setShowPw] = useState(false);
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [errors, setErrors] = useState<FieldErrors>({});
   const { login, register, loading, error } = useAuth();
 
-  function handleSubmit(e: React.FormEvent) {
+  const switchTab = (next: Tab) => {
+    setTab(next);
+    setErrors({});
+  };
+
+  const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (tab === 'login') login(email, password);
-    else register(email, password, username);
-  }
+    const found = validate(tab, email, username, password);
+    setErrors(found);
+    if (Object.keys(found).length > 0) {
+      document.getElementById(found.email ? 'auth-email' : found.username ? 'auth-username' : 'auth-password')?.focus();
+      return;
+    }
+    if (tab === 'login') void login(email.trim(), password);
+    else void register(email.trim(), password, username.trim());
+  };
 
   return (
-    <div className="flex-1 flex items-center justify-center p-6 min-h-screen">
-      <div className="w-full max-w-sm flex flex-col border border-[#1f1f1f]">
-
-        {/* Header */}
-        <div className="px-6 py-5 border-b border-[#1f1f1f] flex flex-col gap-1">
-          <div className="flex items-center gap-2">
-            <span className="w-1 h-3 bg-[#e8400c]" />
-            <span className="text-[10px] font-medium tracking-widest uppercase text-zinc-500">DeepChess</span>
-          </div>
-          <h1 className="text-lg font-bold text-zinc-100">
-            {tab === 'login' ? 'Sign in to your account' : 'Create an account'}
+    <div className="mx-auto grid min-h-screen w-full max-w-[1520px] items-center gap-16 px-12 py-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,440px)] xl:gap-28">
+      <section className="hidden min-w-0 flex-col gap-12 lg:flex">
+        <Reveal index={0}>
+          <span className="eyebrow">DeepChess</span>
+          <h1 className="display mt-5 text-[clamp(56px,6vw,104px)] text-bone">
+            Study the
+            <br />
+            <span className="display-serif text-primary">position,</span> not the
+            <br />
+            noise.
           </h1>
-          <p className="text-[11px] text-zinc-600">
-            {tab === 'login' ? 'Welcome back. Enter your credentials.' : 'Join DeepChess and start improving.'}
-          </p>
+        </Reveal>
+        <Reveal index={2} className="w-full max-w-[460px]">
+          <ShowcaseBoard />
+        </Reveal>
+      </section>
+
+      <Reveal index={1} className="w-full">
+        <div role="tablist" aria-label="Account" className="relative mb-10 flex gap-8 border-b border-ink-line">
+          {TABS.map((t) => {
+            const on = tab === t.value;
+            return (
+              <button
+                key={t.value}
+                type="button"
+                role="tab"
+                id={`tab-${t.value}`}
+                aria-selected={on}
+                aria-controls="auth-panel"
+                onClick={() => switchTab(t.value)}
+                className={`relative pb-4 text-[15px] font-medium tracking-tight transition-colors duration-400 ease-expo ${on ? 'text-bone' : 'text-bone-faint hover:text-bone'}`}
+              >
+                {t.label}
+                {on && <motion.span layoutId="auth-underline" className="absolute inset-x-0 -bottom-px h-px bg-primary" transition={SPRING_UI} />}
+              </button>
+            );
+          })}
         </div>
 
-        {/* Tabs */}
-        <div className="flex border-b border-[#1f1f1f]">
-          {(['login', 'register'] as const).map((t) => (
-            <button
-              key={t}
-              onClick={() => setTab(t)}
-              className={`flex-1 h-9 text-xs font-medium tracking-wider uppercase transition-colors ${
-                tab === t
-                  ? 'text-[#e8400c] border-b-2 border-[#e8400c]'
-                  : 'text-zinc-600 hover:text-zinc-300'
-              }`}
-            >
-              {t === 'login' ? 'Sign In' : 'Register'}
-            </button>
-          ))}
-        </div>
-
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="px-6 py-6 flex flex-col gap-4">
-          {tab === 'register' && (
-            <div className="flex flex-col gap-1.5">
-              <label className="text-[10px] uppercase tracking-widest text-zinc-500">Username</label>
-              <input
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="your_username"
-                required
-                autoComplete="username"
-                className="h-9 px-3 bg-[#111] border border-[#1f1f1f] focus:border-zinc-600 outline-none text-xs text-zinc-300 placeholder-zinc-700 transition-colors"
-              />
-            </div>
+        <h2 className="display text-[40px] text-bone">
+          {tab === 'login' ? (
+            <>
+              Welcome <span className="display-serif text-primary">back.</span>
+            </>
+          ) : (
+            <>
+              Start <span className="display-serif text-primary">here.</span>
+            </>
           )}
+        </h2>
+        <p className="mt-3 text-[14px] text-bone-faint">
+          {tab === 'login' ? 'Sign in to sync your games and progress.' : 'An account keeps your games and training in sync across devices.'}
+        </p>
 
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[10px] uppercase tracking-widest text-zinc-500">Email</label>
-            <input
+        <form id="auth-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} onSubmit={onSubmit} noValidate className="mt-9 flex flex-col gap-6">
+          <Field label="Email" htmlFor="auth-email" error={errors.email}>
+            <Input
+              id="auth-email"
+              name="email"
               type="email"
+              autoComplete="email"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
+              aria-invalid={errors.email ? true : undefined}
               required
-              autoComplete="email"
-              className="h-9 px-3 bg-[#111] border border-[#1f1f1f] focus:border-zinc-600 outline-none text-xs text-zinc-300 placeholder-zinc-700 transition-colors"
             />
-          </div>
+          </Field>
 
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[10px] uppercase tracking-widest text-zinc-500">Password</label>
+          <AnimatePresence initial={false}>
+            {tab === 'register' && (
+              <motion.div key="username" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.5, ease: EASE_EXPO }} className="overflow-hidden">
+                <Field label="Username" htmlFor="auth-username" error={errors.username}>
+                  <Input
+                    id="auth-username"
+                    name="username"
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    aria-invalid={errors.username ? true : undefined}
+                    required
+                  />
+                </Field>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <Field label="Password" htmlFor="auth-password" error={errors.password} hint={tab === 'register' ? 'At least 8 characters.' : undefined}>
             <div className="relative">
-              <input
-                type={showPw ? 'text' : 'password'}
+              <Input
+                id="auth-password"
+                name="password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete={tab === 'login' ? 'current-password' : 'new-password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
+                aria-invalid={errors.password ? true : undefined}
+                className="pr-12"
                 required
-                minLength={6}
-                autoComplete={tab === 'login' ? 'current-password' : 'new-password'}
-                className="w-full h-9 px-3 pr-9 bg-[#111] border border-[#1f1f1f] focus:border-zinc-600 outline-none text-xs text-zinc-300 placeholder-zinc-700 transition-colors"
               />
               <button
                 type="button"
-                onClick={() => setShowPw(!showPw)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-600 hover:text-zinc-400 transition-colors"
+                onClick={() => setShowPassword((s) => !s)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-pressed={showPassword}
+                className="absolute right-0 top-0 flex h-11 w-11 items-center justify-center text-bone-faint transition-colors duration-400 ease-expo hover:text-bone"
               >
-                {showPw ? <EyeOff size={13} strokeWidth={1.75} /> : <Eye size={13} strokeWidth={1.75} />}
+                {showPassword ? <EyeOff size={16} strokeWidth={1.5} /> : <Eye size={16} strokeWidth={1.5} />}
               </button>
             </div>
-          </div>
+          </Field>
 
           {error && (
-            <div className="px-3 py-2 bg-red-950/40 border border-red-900/50 text-xs text-red-400">
+            <p role="alert" className="border-l border-bad pl-3 text-[13px] text-bad">
               {error}
-            </div>
+            </p>
           )}
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="h-10 bg-[#e8400c] hover:bg-[#ff4d1a] disabled:opacity-50 text-white text-sm font-semibold tracking-wide flex items-center justify-center gap-2 transition-colors mt-1"
-          >
-            {loading && <Loader2 size={13} strokeWidth={2} className="animate-spin" />}
-            {tab === 'login' ? 'Sign In' : 'Create Account'}
-          </button>
+          <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
+            {tab === 'login' ? 'Sign in' : 'Create account'}
+          </Button>
         </form>
-
-        {/* Footer */}
-        <div className="px-6 py-4 border-t border-[#1f1f1f] bg-[#0d0d0d]">
-          <p className="text-[10px] text-zinc-600 text-center">
-            {tab === 'login' ? (
-              <>No account?{' '}
-                <button onClick={() => setTab('register')} className="text-zinc-400 hover:text-zinc-200 transition-colors">
-                  Register here
-                </button>
-              </>
-            ) : (
-              <>Already have an account?{' '}
-                <button onClick={() => setTab('login')} className="text-zinc-400 hover:text-zinc-200 transition-colors">
-                  Sign in
-                </button>
-              </>
-            )}
-          </p>
-        </div>
-      </div>
+      </Reveal>
     </div>
   );
 }

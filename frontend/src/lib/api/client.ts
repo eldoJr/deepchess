@@ -29,10 +29,19 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     });
 
     const text = await res.text();
-    let data: any;
-    try { data = JSON.parse(text); } catch { data = { error: text || res.statusText }; }
-
-    if (!res.ok) throw new Error(data?.error ?? 'Request failed');
+    let data: unknown;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = { error: text || res.statusText };
+    }
+    if (!res.ok) {
+      const message =
+        typeof data === 'object' && data !== null && 'error' in data && typeof data.error === 'string'
+          ? data.error
+          : 'Request failed';
+      throw new Error(message);
+    }
     return data as T;
   } finally {
     done();

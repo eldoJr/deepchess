@@ -1,9 +1,11 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronRight } from 'lucide-react';
+import { EASE_EXPO, STAGGER } from '@/lib/motion';
 
 export interface DropItem {
   href: string;
@@ -25,7 +27,11 @@ interface Props {
   triggerHref: string;
   panelTitle: string;
   sections: DropSection[];
+  /** Left offset (px) of the flyout, i.e. the current rail width. */
+  railWidth: number;
 }
+
+const PANEL_WIDTH = 360;
 
 export function DropRight({
   collapsed,
@@ -34,134 +40,139 @@ export function DropRight({
   triggerHref,
   panelTitle,
   sections,
+  railWidth,
 }: Props) {
   const [open, setOpen] = useState(false);
+  const [top, setTop] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
   const active = pathname.startsWith(triggerHref);
   const totalItems = sections.reduce((a, s) => a + s.items.length, 0);
+  const estimatedH = 60 + sections.length * 36 + totalItems * 76;
+
+  const toggle = useCallback(() => {
+    if (!open && ref.current) {
+      const rect = ref.current.getBoundingClientRect();
+      const maxTop = window.innerHeight - estimatedH - 8;
+      setTop(Math.min(rect.top, Math.max(8, maxTop)));
+    }
+    setOpen((v) => !v);
+  }, [open, estimatedH]);
 
   useEffect(() => {
-    function onOut(e: MouseEvent) {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    }
-    if (open) document.addEventListener('mousedown', onOut);
-    return () => document.removeEventListener('mousedown', onOut);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
   }, [open]);
 
-  // Estimate panel height for viewport clamping
-  const estimatedH = 48 + sections.length * 28 + totalItems * 64;
+  const lit = active || open;
+  let itemIndex = 0;
 
   return (
     <div ref={ref} className="relative">
-      {/* Trigger */}
       <button
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggle}
+        aria-expanded={open}
+        aria-haspopup="menu"
         title={collapsed ? triggerLabel : undefined}
-        className={`relative w-full flex items-center h-9 transition-all group ${
-          collapsed ? 'justify-center px-0' : 'gap-3 px-3'
-        } ${
-          active || open
-            ? 'text-[#e8400c] bg-[#1a0a06]'
-            : 'text-zinc-500 hover:text-zinc-100 hover:bg-[#161616]'
-        }`}
+        className={`group relative flex h-12 w-full items-center transition-colors duration-400 ease-expo ${
+          collapsed ? 'justify-center' : 'gap-4 px-6'
+        } ${lit ? 'text-bone' : 'text-bone-faint hover:text-bone'}`}
       >
-        {(active || open) && (
-          <span className="absolute left-0 top-0 h-full w-0.5 bg-[#e8400c]" />
+        {lit && (
+          <motion.span
+            layoutId="rail-indicator"
+            className="absolute left-0 top-2.5 bottom-2.5 w-[2px] bg-primary"
+            transition={{ type: 'spring', stiffness: 500, damping: 40 }}
+          />
         )}
-        <TriggerIcon size={15} strokeWidth={active || open ? 2 : 1.75} className="shrink-0" />
+        <TriggerIcon size={19} strokeWidth={1.5} className="shrink-0" />
         {!collapsed && (
           <>
-            <span className="text-xs font-medium flex-1 text-left">{triggerLabel}</span>
+            <span className="flex-1 text-left text-[15px] font-medium tracking-tight">{triggerLabel}</span>
             <ChevronRight
-              size={11}
-              strokeWidth={2}
-              className={`shrink-0 transition-transform duration-150 ${
-                open ? 'rotate-90 text-[#e8400c]' : 'text-zinc-700'
-              }`}
+              size={14}
+              strokeWidth={1.5}
+              className={`shrink-0 transition-transform duration-400 ease-expo ${open ? 'rotate-90 text-primary' : 'text-bone-faint'}`}
             />
           </>
         )}
       </button>
 
-      {/* Flyout */}
-      {open && (
-        <div
-          className="fixed z-[60] w-72 bg-[#0f0f0f] border border-[#222] shadow-2xl shadow-black/60 rounded-lg overflow-hidden"
-          style={{
-            left: collapsed ? '3.75rem' : '13.25rem',
-            top: (() => {
-              if (!ref.current) return 0;
-              const rect = ref.current.getBoundingClientRect();
-              const maxTop = window.innerHeight - estimatedH - 8;
-              return Math.min(rect.top, Math.max(8, maxTop));
-            })(),
-          }}
-        >
-          {/* Header */}
-          <div className="px-4 py-3 border-b border-[#1a1a1a] flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-400">
-              {panelTitle}
-            </span>
-            <span className="text-[9px] text-zinc-700 font-mono">{totalItems} modules</span>
-          </div>
-
-          <div className="p-2">
-            {sections.map((section, si) => (
-              <div key={si} className={si > 0 ? 'mt-1' : ''}>
-                <p className="px-2 pt-2 pb-1 text-[9px] font-bold uppercase tracking-widest text-zinc-700">
-                  {section.heading}
-                </p>
-                {section.items.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = pathname === item.href;
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      onClick={() => setOpen(false)}
-                      className={`flex items-start gap-3 px-3 py-2.5 rounded-md transition-all group ${
-                        isActive
-                          ? 'bg-[#1a0a06] text-[#e8400c]'
-                          : 'text-zinc-400 hover:bg-[#161616] hover:text-zinc-100'
-                      }`}
-                    >
-                      <div
-                        className={`mt-0.5 w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                          isActive ? 'bg-[#e8400c]/15' : 'bg-[#1a1a1a] group-hover:bg-[#222]'
-                        }`}
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            role="menu"
+            className="fixed z-[60] overflow-hidden border border-ink-line-strong bg-ink-raised shadow-[0_24px_60px_-12px_rgba(0,0,0,0.7)]"
+            style={{ left: railWidth + 8, top, width: PANEL_WIDTH, transformOrigin: 'left top' }}
+            initial={{ opacity: 0, x: -8, scale: 0.98 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: -4, scale: 0.99, transition: { duration: 0.16, ease: EASE_EXPO } }}
+            transition={{ duration: 0.5, ease: EASE_EXPO }}
+          >
+            <div className="flex items-baseline justify-between border-b border-ink-line px-5 py-4">
+              <span className="display text-[22px] text-bone">{panelTitle}</span>
+              <span className="eyebrow tnum">{String(totalItems).padStart(2, '0')}</span>
+            </div>
+            <div className="p-2">
+              {sections.map((section) => (
+                <div key={section.heading}>
+                  <p className="eyebrow px-3 pb-1.5 pt-3">{section.heading}</p>
+                  {section.items.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = pathname === item.href;
+                    const i = itemIndex++;
+                    return (
+                      <motion.div
+                        key={item.href}
+                        initial={{ opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.5, ease: EASE_EXPO, delay: 0.04 + i * STAGGER }}
                       >
-                        <Icon
-                          size={13}
-                          strokeWidth={1.75}
-                          className={isActive ? 'text-[#e8400c]' : ''}
-                        />
-                      </div>
-                      <div className="flex flex-col min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-semibold leading-tight">{item.label}</span>
-                          {item.tag && (
-                            <span className="text-[8px] font-bold uppercase tracking-wider px-1 py-px rounded bg-[#e8400c]/15 text-[#e8400c] leading-none">
-                              {item.tag}
-                            </span>
-                          )}
-                        </div>
-                        <span
-                          className={`text-[10px] leading-snug mt-0.5 ${
-                            isActive ? 'text-[#a83008]' : 'text-zinc-600'
+                        <Link
+                          href={item.href}
+                          role="menuitem"
+                          onClick={() => setOpen(false)}
+                          className={`group/item flex items-start gap-3.5 px-3 py-3 transition-colors duration-400 ease-expo ${
+                            isActive ? 'bg-surface-hover text-bone' : 'text-bone-dim hover:bg-surface-hover hover:text-bone'
                           }`}
                         >
-                          {item.desc}
-                        </span>
-                      </div>
-                    </Link>
-                  );
-                })}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+                          <Icon
+                            size={17}
+                            strokeWidth={1.5}
+                            className={`mt-0.5 shrink-0 transition-colors duration-400 ${isActive ? 'text-primary' : 'text-bone-faint group-hover/item:text-primary'}`}
+                          />
+                          <span className="flex min-w-0 flex-1 flex-col">
+                            <span className="flex items-center gap-2">
+                              <span className="text-[14.5px] font-medium leading-tight tracking-tight">{item.label}</span>
+                              {item.tag && (
+                                <span className="font-mono text-[9.5px] font-medium uppercase leading-none tracking-label text-primary">
+                                  {item.tag}
+                                </span>
+                              )}
+                            </span>
+                            <span className="mt-1 text-[12.5px] leading-snug text-bone-faint">{item.desc}</span>
+                          </span>
+                        </Link>
+                      </motion.div>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

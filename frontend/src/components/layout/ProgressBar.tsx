@@ -70,7 +70,7 @@ export function ProgressBar() {
         className="absolute top-0 left-0 h-full"
         style={{
           width: `${progress}%`,
-          background: 'linear-gradient(90deg, #e8400c, #ff6b35)',
+          background: 'linear-gradient(90deg, #ff5a1f, #ff7a45)',
           transition: progress === 0 ? 'none' : progress === 100 ? 'width 200ms ease-out' : 'width 300ms ease',
           boxShadow: '0 0 8px 1px rgba(232,64,12,0.6)',
         }}
@@ -82,7 +82,7 @@ export function ProgressBar() {
           className="absolute top-1/2 -translate-y-1/2 w-3 h-3 rounded-full"
           style={{
             left: `calc(${progress}% - 6px)`,
-            background: '#ff6b35',
+            background: 'rgb(var(--primary-hover))',
             boxShadow: '0 0 10px 3px rgba(232,64,12,0.8)',
             transition: 'left 300ms ease',
           }}

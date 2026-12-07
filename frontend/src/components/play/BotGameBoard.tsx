@@ -3,38 +3,27 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { Chess } from 'chess.js';
+import { AnimatePresence, motion } from 'framer-motion';
 import { io, Socket } from 'socket.io-client';
 import { Flag, RotateCcw, ChevronLeft, Volume2, VolumeX, Clock } from 'lucide-react';
-import { LiveBoard } from './LiveBoard';
+import { Board } from '@/components/board/Board';
 import { GameMoveList } from './GameMoveList';
 import { apiClient } from '@/lib/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { useGameClock, formatTime, TIME_CONTROLS, type TimeControl, type ClockSide } from '@/hooks/useGameClock';
 import { useSound } from '@/hooks/useSound';
-import { useTurnMachine, type BotDifficulty } from '@/hooks/useTurnMachine';
+import { useTurnMachine } from '@/hooks/useTurnMachine';
+import { useBoardSize } from '@/hooks/useBoardSize';
+import { EASE_EXPO } from '@/lib/motion';
 import type { BotGame, Bot } from '@/types';
+import { BOT_BY_ID, difficultyFromBot } from '@/lib/bots';
+import { buildPgn, parseUci } from '@/lib/chess';
+import { useLibraryStore } from '@/store/libraryStore';
 
 // ─── Bot registry ─────────────────────────────────────────────────────────────
 
-const BOTS: Record<string, Bot> = {
-  pawn:        { id: 'pawn',        name: 'Pawn',        rating: 100,  depth: 1,  skillLevel: 0,  personality: '', description: '', style: 'balanced',   color: '#6b7280' },
-  squire:      { id: 'squire',      name: 'Squire',      rating: 400,  depth: 2,  skillLevel: 2,  personality: '', description: '', style: 'balanced',   color: '#84cc16' },
-  knight:      { id: 'knight',      name: 'Knight',      rating: 800,  depth: 3,  skillLevel: 5,  personality: '', description: '', style: 'tactical',   color: '#22c55e' },
-  bishop:      { id: 'bishop',      name: 'Bishop',      rating: 1200, depth: 5,  skillLevel: 8,  personality: '', description: '', style: 'positional', color: '#3b82f6' },
-  rook:        { id: 'rook',        name: 'Rook',        rating: 1600, depth: 8,  skillLevel: 11, personality: '', description: '', style: 'aggressive', color: '#8b5cf6' },
-  castle:      { id: 'castle',      name: 'Castle',      rating: 1800, depth: 10, skillLevel: 13, personality: '', description: '', style: 'defensive',  color: '#f59e0b' },
-  queen:       { id: 'queen',       name: 'Queen',       rating: 2000, depth: 12, skillLevel: 15, personality: '', description: '', style: 'tactical',   color: '#ef4444' },
-  grandmaster: { id: 'grandmaster', name: 'Grandmaster', rating: 2400, depth: 15, skillLevel: 17, personality: '', description: '', style: 'positional', color: '#e8400c' },
-  titan:       { id: 'titan',       name: 'Titan',       rating: 2800, depth: 18, skillLevel: 19, personality: '', description: '', style: 'balanced',   color: '#dc2626' },
-  nemesis:     { id: 'nemesis',     name: 'Nemesis',     rating: 3200, depth: 20, skillLevel: 20, personality: '', description: '', style: 'balanced',   color: '#991b1b' },
-};
 
-function difficultyFromBot(bot: Bot | null): BotDifficulty {
-  if (!bot) return 'medium';
-  if (bot.skillLevel <= 5) return 'easy';
-  if (bot.skillLevel <= 13) return 'medium';
-  return 'hard';
-}
+
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -51,79 +40,74 @@ interface BoardState {
   phase: GamePhase;
 }
 
-// ─── Clock Display ────────────────────────────────────────────────────────────
+// ─── Clock ────────────────────────────────────────────────────────────────────
 
 function ClockDisplay({ secs, active, unlimited }: { secs: number; active: boolean; unlimited: boolean }) {
-  if (unlimited) return (
-    <div className="flex items-center gap-1.5 px-3 py-1 bg-[#0e0e0e] border border-[#1a1a1a]">
-      <Clock size={10} className="text-zinc-700" />
-      <span className="font-mono text-[10px] text-zinc-700">&infin;</span>
-    </div>
-  );
-
-  const isCrit = active && secs <= 5;
-  const isWarn = active && secs <= 10;
-
-  return (
-    <div className={`flex items-center gap-1.5 px-3 py-1 border transition-all duration-200
-      ${active
-        ? isCrit ? 'bg-red-950/50 border-red-800/60' : isWarn ? 'bg-amber-950/40 border-amber-800/40' : 'bg-[#151515] border-[#252525]'
-        : 'bg-[#0c0c0c] border-[#181818]'
-      }`}
-    >
-      <span className={`font-mono font-bold tabular-nums transition-all duration-200
-        ${active
-          ? isCrit ? 'text-red-400 clock-crit text-sm' : isWarn ? 'text-amber-400 clock-warn text-sm' : 'text-zinc-100 text-sm'
-          : 'text-zinc-600 text-xs'
-        }`}
-      >
-        {formatTime(secs)}
+  if (unlimited) {
+    return (
+      <span className="flex items-center gap-1.5 font-mono text-bone-faint">
+        <Clock size={10} strokeWidth={1.5} />
+        <span className="text-[13px]">&infin;</span>
       </span>
-    </div>
+    );
+  }
+  const crit = active && secs <= 5;
+  const warn = active && secs <= 10;
+  const tone = !active ? 'text-bone-faint' : crit ? 'text-red-400 clock-crit' : warn ? 'text-amber-300 clock-warn' : 'text-bone';
+  return (
+    <span className={`tnum font-mono text-[19px] font-medium leading-none tracking-tight transition-colors duration-400 ease-expo ${tone}`}>
+      {formatTime(secs)}
+    </span>
   );
 }
 
-// ─── Status Bar ───────────────────────────────────────────────────────────────
+// ─── Status ───────────────────────────────────────────────────────────────────
 
-function StatusBar({ phase, playerColor, botName, isAiThinking }: {
-  phase: GamePhase; playerColor: 'white' | 'black'; botName: string; isAiThinking: boolean;
+function StatusLine({ phase, botName, isAiThinking, moveCount }: {
+  phase: GamePhase; botName: string; isAiThinking: boolean; moveCount: number;
 }) {
-  const displayPhase = isAiThinking ? 'thinking' : phase;
-
-  const configs: Record<GamePhase, { text: string; color: string; dot?: string; thinking?: boolean }> = {
-    loading:   { text: 'Loading\u2026',          color: 'text-zinc-600',    dot: 'bg-zinc-700' },
-    playing:   { text: 'Your turn',              color: 'text-emerald-400', dot: 'bg-emerald-500' },
-    thinking:  { text: `${botName} thinking`,    color: 'text-zinc-400',    thinking: true },
-    check:     { text: 'Check!',                 color: 'text-amber-400',   dot: 'bg-amber-500' },
-    checkmate: { text: 'Checkmate',              color: 'text-red-400',     dot: 'bg-red-500' },
-    draw:      { text: 'Draw',                   color: 'text-zinc-400',    dot: 'bg-zinc-500' },
-    stalemate: { text: 'Stalemate',              color: 'text-zinc-400',    dot: 'bg-zinc-500' },
-    resigned:  { text: 'Resigned',               color: 'text-zinc-500',    dot: 'bg-zinc-600' },
-    timeout:   { text: 'Time Out',               color: 'text-red-400',     dot: 'bg-red-500' },
+  const displayPhase: GamePhase = isAiThinking ? 'thinking' : phase;
+  const configs: Record<GamePhase, { text: string; tone: string }> = {
+    loading:   { text: 'Loading',                tone: 'bg-zinc-600' },
+    playing:   { text: 'Your move',              tone: 'bg-emerald-400' },
+    thinking:  { text: `${botName} is thinking`, tone: 'bg-primary' },
+    check:     { text: 'Check',                  tone: 'bg-amber-300' },
+    checkmate: { text: 'Checkmate',              tone: 'bg-red-500' },
+    draw:      { text: 'Draw',                   tone: 'bg-zinc-500' },
+    stalemate: { text: 'Stalemate',              tone: 'bg-zinc-500' },
+    resigned:  { text: 'Resigned',               tone: 'bg-zinc-600' },
+    timeout:   { text: 'Time out',               tone: 'bg-red-500' },
   };
-
   const cfg = configs[displayPhase];
-
   return (
-    <div className="h-7 flex items-center gap-2.5 px-3 bg-[#0c0c0c] border-x border-[#1a1a1a] transition-all duration-200">
-      {cfg.thinking ? (
-        <div className="flex items-center gap-1">
-          {[0, 1, 2].map((i) => (
-            <span key={i} className="thinking-dot w-[3px] h-[3px] bg-zinc-500 inline-block"
-              style={{ animationDelay: `${i * 0.2}s` }} />
-          ))}
-        </div>
-      ) : cfg.dot ? (
-        <span className={`w-[5px] h-[5px] shrink-0 ${cfg.dot} ${displayPhase === 'playing' ? 'animate-pulse' : ''}`} />
-      ) : null}
-      <span className={`text-[10px] font-medium tracking-wide transition-colors duration-200 ${cfg.color}`}>
-        {cfg.text}
-      </span>
+    <div className="flex h-7 items-center justify-between" role="status" aria-live="polite">
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.span
+          key={displayPhase}
+          className="flex items-center gap-2"
+          initial={{ opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -4 }}
+          transition={{ duration: 0.35, ease: EASE_EXPO }}
+        >
+          {displayPhase === 'thinking' ? (
+            <span className="flex items-center gap-[3px]">
+              {[0, 1, 2].map((i) => (
+                <span key={i} className="thinking-dot inline-block h-[3px] w-[3px] bg-primary" style={{ animationDelay: `${i * 0.16}s` }} />
+              ))}
+            </span>
+          ) : (
+            <span className={`h-[5px] w-[5px] ${cfg.tone} ${displayPhase === 'playing' ? 'animate-pulse' : ''}`} />
+          )}
+          <span className="eyebrow !text-bone-dim">{cfg.text}</span>
+        </motion.span>
+      </AnimatePresence>
+      <span className="eyebrow tnum">Move {Math.floor(moveCount / 2) + 1}</span>
     </div>
   );
 }
 
-// ─── Player Row ───────────────────────────────────────────────────────────────
+// ─── Player row ───────────────────────────────────────────────────────────────
 
 function PlayerRow({
   name, rating, color, isBot, botColor, secs, clockActive, unlimited,
@@ -131,90 +115,75 @@ function PlayerRow({
   name: string; rating?: number; color: string; isBot: boolean;
   botColor?: string; secs: number; clockActive: boolean; unlimited: boolean;
 }) {
-  // Piece color indicator (small circle showing white/black)
-  const pieceColor = color === 'white' ? '#e8e8e8' : '#2a2a2a';
-  const pieceBorder = color === 'white' ? '#999' : '#444';
-
   return (
-    <div className={`h-12 flex items-center gap-3 px-3 border border-[#1a1a1a] transition-colors duration-150
-      ${clockActive ? 'bg-[#131313]' : 'bg-[#0e0e0e]'}`}
-    >
-      {/* Piece color dot + avatar */}
-      <div className="relative shrink-0">
-        <div className="w-7 h-7 flex items-center justify-center text-[10px] font-bold"
-          style={isBot && botColor
-            ? { background: `${botColor}15`, color: botColor, border: `1px solid ${botColor}25` }
-            : { background: '#181818', color: '#a1a1aa', border: '1px solid #222' }
-          }>
-          {name[0].toUpperCase()}
-        </div>
-        {/* Piece color indicator */}
-        <span className="absolute -bottom-0.5 -right-0.5 w-[9px] h-[9px] border"
-          style={{ background: pieceColor, borderColor: pieceBorder }} />
-      </div>
-
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2">
-          <span className="text-[11px] font-semibold text-zinc-200 truncate">{name}</span>
-          {rating !== undefined && (
-            <span className="font-mono text-[9px] shrink-0 px-1 py-px"
-              style={{
-                color: isBot && botColor ? botColor : '#71717a',
-                background: isBot && botColor ? `${botColor}10` : 'transparent',
-              }}>
-              {rating}
-            </span>
-          )}
-        </div>
-      </div>
-
+    <div className="relative flex h-11 items-center gap-3">
+      <span
+        className="relative flex h-6 w-6 shrink-0 items-center justify-center border font-mono text-[10px] font-medium uppercase"
+        style={isBot && botColor ? { color: botColor, borderColor: `${botColor}55` } : { color: 'rgb(var(--bone-dim))', borderColor: 'rgb(var(--ink-line-strong))' }}
+      >
+        {name[0]}
+        <span
+          className="absolute -bottom-[3px] -right-[3px] h-[7px] w-[7px] border border-ink"
+          style={{ background: color === 'white' ? 'rgb(var(--bone))' : 'rgb(var(--zinc-900))', boxShadow: '0 0 0 1px #34342f' }}
+        />
+      </span>
+      <span className="flex min-w-0 flex-1 items-baseline gap-2">
+        <span className="truncate text-[13px] font-medium tracking-tight text-bone">{name}</span>
+        {rating !== undefined && <span className="tnum font-mono text-[10px] text-bone-faint">{rating}</span>}
+      </span>
       <ClockDisplay secs={secs} active={clockActive} unlimited={unlimited} />
+      <motion.span
+        className="absolute -bottom-px left-0 h-px w-full origin-left bg-primary"
+        initial={false}
+        animate={{ scaleX: clockActive ? 1 : 0, opacity: clockActive ? 1 : 0 }}
+        transition={{ duration: 0.7, ease: EASE_EXPO }}
+      />
     </div>
   );
 }
 
-// ─── Game Over Overlay ────────────────────────────────────────────────────────
+// ─── Game over ────────────────────────────────────────────────────────────────
 
-function GameOverOverlay({ phase, playerColor, onPlayAgain, onAnalyze }: {
-  phase: GamePhase; playerColor: 'white' | 'black';
-  onPlayAgain: () => void; onAnalyze: () => void;
+function GameOverOverlay({ phase, onPlayAgain, onAnalyze }: {
+  phase: GamePhase; onPlayAgain: () => void; onAnalyze: () => void;
 }) {
   const titles: Partial<Record<GamePhase, { title: string; sub: string }>> = {
-    checkmate: { title: 'Checkmate', sub: 'The king has fallen' },
-    draw:      { title: 'Draw', sub: 'Neither side could prevail' },
-    stalemate: { title: 'Stalemate', sub: 'No legal moves remain' },
-    resigned:  { title: 'You Resigned', sub: 'Better luck next time' },
-    timeout:   { title: 'Time Out', sub: 'The clock ran out' },
+    checkmate: { title: 'Checkmate', sub: 'The king has fallen.' },
+    draw:      { title: 'Draw', sub: 'Neither side could prevail.' },
+    stalemate: { title: 'Stalemate', sub: 'No legal moves remain.' },
+    resigned:  { title: 'Resigned', sub: 'Every loss is a lesson.' },
+    timeout:   { title: 'Time out', sub: 'The clock ran out.' },
   };
   const info = titles[phase];
-  if (!info) return null;
-
   return (
-    <div className="absolute inset-0 bg-black/80 backdrop-blur-[3px] z-50 flex items-center justify-center fade-in">
-      <div className="bg-[#0c0c0c] border border-[#222] w-[280px] flex flex-col shadow-2xl slide-in">
-        {/* Header */}
-        <div className="px-5 pt-5 pb-4 border-b border-[#1a1a1a]">
-          <div className="flex items-center gap-2 mb-1.5">
-            <span className="w-[3px] h-3.5 bg-[#e8400c]" />
-            <span className="text-[9px] uppercase tracking-[0.15em] text-zinc-600 font-medium">Game Over</span>
-          </div>
-          <h2 className="text-xl font-bold text-zinc-100 tracking-tight">{info.title}</h2>
-          <p className="text-[11px] text-zinc-500 mt-0.5">{info.sub}</p>
-        </div>
-
-        {/* Actions */}
-        <div className="px-5 py-4 flex flex-col gap-2">
-          <button onClick={onPlayAgain}
-            className="h-9 bg-[#e8400c] hover:bg-[#ff4d1a] text-white text-[11px] font-semibold tracking-wide transition-colors duration-150">
-            Play Again
-          </button>
-          <button onClick={onAnalyze}
-            className="h-9 border border-[#222] hover:border-zinc-600 text-zinc-500 hover:text-zinc-200 text-[11px] font-medium transition-all duration-150">
-            Analyze Game
-          </button>
-        </div>
-      </div>
-    </div>
+    <AnimatePresence>
+      {info && (
+        <motion.div
+          className="absolute inset-0 z-50 flex items-center justify-center bg-ink/80 backdrop-blur-[2px]"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.6, ease: EASE_EXPO, delay: 0.5 }}
+        >
+          <motion.div
+            className="surface flex w-[248px] flex-col"
+            initial={{ opacity: 0, y: 14, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ duration: 0.8, ease: EASE_EXPO, delay: 0.65 }}
+          >
+            <div className="border-b border-ink-line px-5 pb-4 pt-5">
+              <span className="eyebrow">Game over</span>
+              <h2 className="display mt-3 text-[34px] text-bone">{info.title}</h2>
+              <p className="display-serif mt-1 text-[15px] text-bone-dim">{info.sub}</p>
+            </div>
+            <div className="flex flex-col gap-1.5 p-3">
+              <button onClick={onPlayAgain} className="btn btn-primary h-9">Play again</button>
+              <button onClick={onAnalyze} className="btn h-9">Analyze game</button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -310,7 +279,7 @@ export function BotGameBoard({ gameId }: { gameId: string }) {
 
     apiClient.get<BotGame>(`/bots/games/${gameId}`).then((g) => {
       setGame(g);
-      setBot(BOTS[g.botId] ?? null);
+      setBot(BOT_BY_ID[g.botId] ?? null);
       const c = new Chess();
       try { c.load(g.fen); } catch {}
       const phase = derivePhase(c, g.status, g.playerColor);
@@ -383,14 +352,49 @@ export function BotGameBoard({ gameId }: { gameId: string }) {
     }
   }, [board.moves.length, clock, playerColor]);
 
+  // ── Archive finished games locally (feeds the training modes) ───────────────
+  const addToLibrary = useLibraryStore((st) => st.add);
+  const archived = useRef(false);
+  useEffect(() => {
+    if (!isOver || archived.current || board.moves.length < 2 || !bot) return;
+    archived.current = true;
+    const loserIsPlayer =
+      board.phase === 'resigned' || board.phase === 'timeout'
+        ? true
+        : board.phase === 'checkmate'
+          ? chess.turn() === (playerColor === 'white' ? 'w' : 'b')
+          : null;
+    const playerWhite = playerColor === 'white';
+    const result =
+      loserIsPlayer === null ? '1/2-1/2' : loserIsPlayer === playerWhite ? '0-1' : '1-0';
+    const you = user?.username ?? 'You';
+    const white = playerWhite ? you : bot.name;
+    const black = playerWhite ? bot.name : you;
+    addToLibrary({
+      id: `bot_${gameId}`,
+      remoteId: gameId,
+      pgn: buildPgn(board.moves, { White: white, Black: black, Result: result, Event: `DeepChess vs ${bot.name}` }),
+      white,
+      black,
+      result,
+      playerColor,
+      source: 'bot',
+      opening: null,
+    });
+  }, [isOver, board.moves, board.phase, bot, chess, playerColor, user, gameId, addToLibrary]);
+
   // ── Player move ─────────────────────────────────────────────────────────────
   const onMove = useCallback((move: string) => {
     if (!user || !canInteract) return;
     setError('');
 
     const c = new Chess(board.fen);
-    const result = c.move(move);
-    if (!result) return;
+    let result: ReturnType<Chess['move']>;
+    try {
+      result = c.move(parseUci(move));
+    } catch {
+      return;
+    }
 
     const from = result.from as string;
     const to   = result.to   as string;
@@ -443,39 +447,48 @@ export function BotGameBoard({ gameId }: { gameId: string }) {
     turnMachine.onDragStart();
   }, [turnMachine]);
 
-  return (
-    <div className="flex-1 flex overflow-hidden" style={{ height: '100vh' }}>
+  const [stageRef, boardSize] = useBoardSize<HTMLElement>({ reservedX: 64, reservedY: 44 * 2 + 28 + 4 + 48 });
 
-      {/* ── Left: Move list ── */}
-      <aside className="w-48 border-r border-[#1a1a1a] flex flex-col bg-[#0a0a0a] shrink-0">
-        <div className="px-3 h-9 flex items-center gap-2 border-b border-[#1a1a1a] shrink-0">
-          <button onClick={() => router.push('/play')}
-            className="text-zinc-700 hover:text-zinc-300 transition-colors p-0.5">
-            <ChevronLeft size={13} strokeWidth={1.75} />
+  return (
+    <div className="flex h-screen flex-1 overflow-hidden">
+      {/* ── Left: moves ── */}
+      <aside className="flex w-44 shrink-0 flex-col border-r border-ink-line">
+        <div className="flex h-11 shrink-0 items-center gap-2 border-b border-ink-line px-3">
+          <button
+            onClick={() => router.push('/play')}
+            aria-label="Back to bots"
+            className="text-bone-faint transition-colors duration-400 ease-expo hover:text-bone"
+          >
+            <ChevronLeft size={14} strokeWidth={1.5} />
           </button>
-          <span className="text-[9px] font-semibold tracking-[0.12em] uppercase text-zinc-600 flex-1">Moves</span>
-          <span className="font-mono text-[9px] text-zinc-700 tabular-nums">{board.moves.length}</span>
+          <span className="eyebrow flex-1">Moves</span>
+          <span className="tnum font-mono text-[10px] text-bone-faint">{board.moves.length}</span>
         </div>
         <GameMoveList
           moves={board.moves}
           currentIndex={replayIdx ?? board.moves.length - 1}
           onClickMove={(i) => setReplayIdx(i === board.moves.length - 1 ? null : i)}
         />
-        {replayIdx !== null && (
-          <div className="px-2.5 py-2 border-t border-[#1a1a1a] shrink-0">
-            <button onClick={() => setReplayIdx(null)}
-              className="w-full h-6 text-[9px] text-zinc-600 hover:text-zinc-200 border border-[#1a1a1a] hover:border-zinc-600 transition-colors">
-              &larr; Back to live
-            </button>
-          </div>
-        )}
+        <AnimatePresence>
+          {replayIdx !== null && (
+            <motion.div
+              className="shrink-0 border-t border-ink-line p-2"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 8 }}
+              transition={{ duration: 0.4, ease: EASE_EXPO }}
+            >
+              <button onClick={() => setReplayIdx(null)} className="btn h-7 w-full text-[10px]">
+                &larr; Back to live
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </aside>
 
-      {/* ── Center: Board ── */}
-      <main className="flex-1 flex items-center justify-center bg-[#090909] overflow-hidden">
-        <div className="flex flex-col gap-0">
-
-          {/* Bot player row */}
+      {/* ── Center: board ── */}
+      <main ref={stageRef} className="flex min-w-0 flex-1 items-center justify-center overflow-hidden px-8 py-6">
+        <div className="flex flex-col" style={{ width: boardSize }}>
           <PlayerRow
             name={bot?.name ?? '\u2026'}
             rating={bot?.rating}
@@ -486,138 +499,150 @@ export function BotGameBoard({ gameId }: { gameId: string }) {
             clockActive={botClockActive}
             unlimited={clock.unlimited}
           />
-
-          {/* Status bar */}
-          <StatusBar
+          <StatusLine
             phase={board.phase}
-            playerColor={playerColor}
             botName={bot?.name ?? 'AI'}
             isAiThinking={turnMachine.isAiThinking}
+            moveCount={board.moves.length}
           />
-
-          {/* Board */}
-          <div className="relative" ref={boardRef}>
-            <LiveBoard
+          <div className="relative" ref={boardRef} style={{ width: boardSize, height: boardSize }}>
+            <Board
               fen={displayFen}
-              playerColor={playerColor}
+              orientation={playerColor}
               lastMove={replayIdx === null ? board.lastMove : null}
               isInteractive={canInteract && replayIdx === null}
               inCheck={inCheck && replayIdx === null}
               kingSquare={kingSquare}
               onMove={onMove}
               onDragStart={handleDragStart}
+              boardSize={boardSize}
+              promotionPicker
             />
-            {replayIdx !== null && (
-              <div className="absolute inset-0 pointer-events-none"
-                style={{ background: 'rgba(0,0,0,0.12)', zIndex: 30 }} />
-            )}
+            <AnimatePresence>
+              {replayIdx !== null && (
+                <motion.div
+                  className="pointer-events-none absolute inset-0 bg-ink/20"
+                  style={{ zIndex: 30 }}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.4, ease: EASE_EXPO }}
+                />
+              )}
+            </AnimatePresence>
             <GameOverOverlay
               phase={board.phase}
-              playerColor={playerColor}
               onPlayAgain={() => router.push('/play')}
               onAnalyze={() => router.push('/analysis')}
             />
           </div>
-
-          {/* Player row */}
-          <PlayerRow
-            name="You"
-            color={playerColor}
-            isBot={false}
-            secs={playerSecs}
-            clockActive={playerClockActive}
-            unlimited={clock.unlimited}
-          />
+          <div className="mt-1">
+            <PlayerRow
+              name="You"
+              color={playerColor}
+              isBot={false}
+              secs={playerSecs}
+              clockActive={playerClockActive}
+              unlimited={clock.unlimited}
+            />
+          </div>
         </div>
       </main>
 
-      {/* ── Right: Controls ── */}
-      <aside className="w-52 border-l border-[#1a1a1a] flex flex-col bg-[#0a0a0a] shrink-0">
-
-        {/* Bot info */}
+      {/* ── Right: controls ── */}
+      <aside className="flex w-52 shrink-0 flex-col border-l border-ink-line">
         {bot && (
-          <div className="p-3.5 border-b border-[#1a1a1a] flex flex-col gap-2.5">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 flex items-center justify-center font-bold text-xs"
-                style={{ background: `${bot.color}12`, color: bot.color, border: `1px solid ${bot.color}20` }}>
-                {bot.name[0]}
-              </div>
-              <div>
-                <p className="text-[11px] font-bold text-zinc-100">{bot.name}</p>
-                <p className="text-[9px] text-zinc-600 capitalize">{bot.style} &middot; {bot.rating}</p>
-              </div>
+          <div className="flex flex-col gap-3 border-b border-ink-line p-4">
+            <div>
+              <span className="eyebrow">Opponent</span>
+              <p className="display mt-2 text-[22px] text-bone">{bot.name}</p>
+              <p className="mt-1 text-[10.5px] capitalize text-bone-faint">
+                {bot.style} <span className="mx-1 text-ink-line-strong">/</span>
+                <span className="tnum font-mono">{bot.rating}</span>
+              </p>
             </div>
-            {/* Rating bar */}
-            <div className="w-full h-[2px] bg-[#1a1a1a] overflow-hidden">
-              <div className="h-full transition-all duration-500"
-                style={{ width: `${(bot.rating / 3200) * 100}%`, background: bot.color, opacity: 0.7 }} />
+            <div className="h-px w-full bg-ink-line">
+              <motion.div
+                className="h-px origin-left"
+                style={{ background: bot.color }}
+                initial={{ scaleX: 0 }}
+                animate={{ scaleX: bot.rating / 3200 }}
+                transition={{ duration: 1.2, ease: EASE_EXPO }}
+              />
             </div>
           </div>
         )}
 
-        {/* Time control picker */}
-        <div className="p-3 border-b border-[#1a1a1a] flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1.5 border-b border-ink-line p-4">
           <button
             onClick={() => setShowTcPicker((v) => !v)}
-            className="flex items-center justify-between text-[9px] text-zinc-600 hover:text-zinc-300 transition-colors"
+            aria-expanded={showTcPicker}
+            className="flex items-center justify-between text-bone-faint transition-colors duration-400 ease-expo hover:text-bone"
           >
-            <span className="uppercase tracking-[0.12em] font-medium">Time Control</span>
-            <span className="font-mono text-zinc-500 text-[10px]">{tc.label}</span>
+            <span className="eyebrow">Time control</span>
+            <span className="tnum font-mono text-[11px] text-bone-dim">{tc.label}</span>
           </button>
-          {showTcPicker && (
-            <div className="flex flex-col mt-1 border border-[#1a1a1a] overflow-hidden">
-              {TIME_CONTROLS.map((t) => (
-                <button key={t.label} onClick={() => { setTc(t); clock.reset(t); setShowTcPicker(false); }}
-                  className={`px-2.5 py-1.5 text-left text-[10px] transition-colors duration-100
-                    ${tc.label === t.label
-                      ? 'bg-[#161616] text-zinc-200 border-l-2 border-l-[#e8400c]'
-                      : 'bg-[#0a0a0a] text-zinc-600 hover:bg-[#111] hover:text-zinc-300 border-l-2 border-l-transparent'
-                    }`}>
-                  {t.label}
-                </button>
-              ))}
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {showTcPicker && (
+              <motion.div
+                className="overflow-hidden"
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: 'auto', opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{ duration: 0.5, ease: EASE_EXPO }}
+              >
+                <div className="mt-1.5 flex flex-col border border-ink-line">
+                  {TIME_CONTROLS.map((t) => (
+                    <button
+                      key={t.label}
+                      onClick={() => { setTc(t); clock.reset(t); setShowTcPicker(false); }}
+                      className={`border-l px-2.5 py-1.5 text-left font-mono text-[10.5px] transition-colors duration-400 ease-expo ${
+                        tc.label === t.label
+                          ? 'border-l-primary bg-surface-hover text-bone'
+                          : 'border-l-transparent text-bone-faint hover:bg-surface-hover hover:text-bone'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
 
-        {/* Status section */}
-        <div className="p-3 border-b border-[#1a1a1a] flex flex-col gap-2">
-          <span className="text-[8px] uppercase tracking-[0.15em] text-zinc-700 font-medium">Status</span>
+        <div className="flex flex-col gap-2 border-b border-ink-line p-4">
+          <span className="eyebrow">Engine</span>
           <div className="flex items-center gap-2">
-            <span className={`w-[5px] h-[5px] shrink-0 transition-colors ${
-              turnMachine.isPlayerInteractive ? 'bg-emerald-500 animate-pulse'
-              : turnMachine.isAiThinking ? 'bg-amber-500 animate-pulse'
-              : 'bg-zinc-700'
-            }`} />
-            <span className="text-[10px] text-zinc-500 capitalize">{turnMachine.state.toLowerCase().replace('_', ' ')}</span>
+            <span
+              className={`h-[5px] w-[5px] ${
+                turnMachine.isPlayerInteractive ? 'animate-pulse bg-emerald-400'
+                : turnMachine.isAiThinking ? 'animate-pulse bg-primary'
+                : 'bg-zinc-700'
+              }`}
+            />
+            <span className="text-[11px] capitalize text-bone-dim">{turnMachine.state.toLowerCase().replace('_', ' ')}</span>
           </div>
-          <div className="flex items-center justify-between text-[9px] text-zinc-700">
-            <span>Moves</span>
-            <span className="font-mono text-zinc-600 tabular-nums">{board.moves.length}</span>
-          </div>
-          {error && <p className="text-[9px] text-red-400 mt-0.5">{error}</p>}
+          {error && <p role="alert" className="text-[10.5px] text-red-400">{error}</p>}
         </div>
 
-        {/* Actions */}
-        <div className="p-3 flex flex-col gap-1.5">
-          <button onClick={resign} disabled={isOver}
-            className="h-8 flex items-center justify-center gap-2 border border-[#1a1a1a] hover:border-red-900/60 text-zinc-600 hover:text-red-400 text-[10px] font-medium transition-all duration-150 disabled:opacity-20 disabled:pointer-events-none">
-            <Flag size={11} strokeWidth={1.75} /> Resign
+        <div className="flex flex-col gap-1.5 p-4">
+          <button onClick={resign} disabled={isOver} className="btn hover:!border-red-900 hover:!text-red-400">
+            <Flag size={11} strokeWidth={1.5} /> Resign
           </button>
-          <button onClick={() => router.push('/play')}
-            className="h-8 flex items-center justify-center gap-2 border border-[#1a1a1a] hover:border-zinc-600 text-zinc-600 hover:text-zinc-200 text-[10px] font-medium transition-all duration-150">
-            <RotateCcw size={11} strokeWidth={1.75} /> New Game
+          <button onClick={() => router.push('/play')} className="btn">
+            <RotateCcw size={11} strokeWidth={1.5} /> New game
           </button>
         </div>
 
-        {/* Footer */}
-        <div className="mt-auto p-3 border-t border-[#1a1a1a] flex items-center justify-between">
-          <span className="text-[8px] text-zinc-700 uppercase tracking-[0.12em] font-medium">
-            Playing as {playerColor}
-          </span>
-          <button onClick={toggleMute}
-            className="text-zinc-700 hover:text-zinc-300 transition-colors duration-150">
-            {muted ? <VolumeX size={12} strokeWidth={1.75} /> : <Volume2 size={12} strokeWidth={1.75} />}
+        <div className="mt-auto flex items-center justify-between border-t border-ink-line p-4">
+          <span className="eyebrow">As {playerColor}</span>
+          <button
+            onClick={toggleMute}
+            aria-label={muted ? 'Unmute sounds' : 'Mute sounds'}
+            className="text-bone-faint transition-colors duration-400 ease-expo hover:text-bone"
+          >
+            {muted ? <VolumeX size={13} strokeWidth={1.5} /> : <Volume2 size={13} strokeWidth={1.5} />}
           </button>
         </div>
       </aside>

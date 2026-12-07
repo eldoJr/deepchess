@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   Home, Swords, Dumbbell, BrainCircuit, Wrench,
   LogIn, LogOut, Flame,
-  ChevronLeft, ChevronRight,
+  PanelLeftClose, PanelLeftOpen,
   // Play icons
   Bot, GraduationCap,
   // Train icons
@@ -13,12 +13,18 @@ import {
   // Supercoach icons
   CalendarDays, FileBarChart2, MessageSquare,
   // Tools icons
-  FileCog, LayoutPanelLeft, PenSquare, Cpu, Calculator,
+  FileCog, LayoutPanelLeft, PenSquare, Cpu, Calculator, BookOpen, Library, Compass,
+  // Utility
+  Sun, Moon, Settings2,
 } from 'lucide-react';
+import { useTheme } from '@/context/ThemeContext';
 import { useAuthStore } from '@/store/authStore';
 import { useUIStore } from '@/store/uiStore';
 import { useDashboard } from '@/hooks/useDashboard';
+import { motion, AnimatePresence } from 'framer-motion';
 import { DropRight, DropSection } from './DropRight';
+import { RAIL_COLLAPSED, RAIL_EXPANDED } from './MainWrapper';
+import { SPRING_UI, EASE_EXPO } from '@/lib/motion';
 
 // ── Flyout configs ────────────────────────────────────────────────────────────
 
@@ -48,9 +54,10 @@ const TRAIN_SECTIONS: DropSection[] = [
     ],
   },
   {
-    heading: 'Conversion',
+    heading: 'Technique',
     items: [
       { href: '/train/conversion', icon: TrendingUp, label: 'Conversion Trainer', desc: "Won the position, lost the game? Drill the moments you let it slip." },
+      { href: '/train/openings',   icon: BookOpen,   label: 'Opening Trainer',    desc: 'Drill a repertoire move by move until it is automatic.', tag: 'NEW' },
     ],
   },
 ];
@@ -77,6 +84,13 @@ const TOOLS_SECTIONS: DropSection[] = [
       { href: '/tools/elo',       icon: Calculator,      label: 'Elo Calculator',  desc: 'Estimate rating change from any result.' },
     ],
   },
+  {
+    heading: 'Library',
+    items: [
+      { href: '/dashboard', icon: Library, label: 'My Games',          desc: 'Every game you played or imported, ready for review.' },
+      { href: '/openings',  icon: Compass, label: 'Opening Explorer',  desc: 'Browse main lines and study them on the board.' },
+    ],
+  },
 ];
 
 // ── NavItem ───────────────────────────────────────────────────────────────────
@@ -86,38 +100,123 @@ function NavItem({ href, label, icon: Icon, collapsed }: {
 }) {
   const pathname = usePathname();
   const active = pathname === href || (href !== '/' && pathname.startsWith(href));
-
   return (
     <Link
       href={href}
       title={collapsed ? label : undefined}
-      className={`relative flex items-center h-9 transition-all ${
-        collapsed ? 'justify-center px-0' : 'gap-3 px-3'
-      } ${
-        active
-          ? 'text-[#e8400c] bg-[#1a0a06]'
-          : 'text-zinc-500 hover:text-zinc-100 hover:bg-[#161616]'
-      }`}
+      className={`relative flex h-12 items-center transition-colors duration-400 ease-expo ${
+        collapsed ? 'justify-center' : 'gap-4 px-6'
+      } ${active ? 'text-bone' : 'text-bone-faint hover:text-bone'}`}
     >
-      {active && <span className="absolute left-0 top-0 h-full w-0.5 bg-[#e8400c]" />}
-      <Icon size={15} strokeWidth={active ? 2 : 1.75} className="shrink-0" />
-      {!collapsed && <span className="text-xs font-medium truncate">{label}</span>}
+      {active && (
+        <motion.span
+          layoutId="rail-indicator"
+          className="absolute left-0 top-2.5 bottom-2.5 w-[2px] bg-primary"
+          transition={{ type: 'spring', stiffness: 500, damping: 40 }}
+        />
+      )}
+      <Icon size={19} strokeWidth={1.5} className="shrink-0" />
+      {!collapsed && <span className="truncate text-[15px] font-medium tracking-tight">{label}</span>}
     </Link>
   );
 }
 
-// ── Sidebar ───────────────────────────────────────────────────────────────────
+// ── Streak ────────────────────────────────────────────────────────────────────
 
 const DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+
+function Streak({ streak, days }: { streak: number; days: boolean[] }) {
+  return (
+    <div className="mx-6 mb-4 border-t border-ink-line pt-4">
+      <div className="mb-2 flex items-baseline justify-between">
+        <span className="eyebrow flex items-center gap-1.5">
+          <Flame size={13} strokeWidth={1.5} className="text-primary" />
+          Streak
+        </span>
+        <span className="tnum font-mono text-[14px] text-bone">{String(streak).padStart(2, '0')}</span>
+      </div>
+      <div className="flex items-end justify-between gap-1">
+        {DAYS.map((d, i) => (
+          <div key={i} className="flex flex-1 flex-col items-center gap-1">
+            <motion.span
+              className={`block w-full origin-bottom ${days[i] ? 'bg-primary' : 'bg-ink-line-strong'}`}
+              style={{ height: 22 }}
+              initial={{ scaleY: 0 }}
+              animate={{ scaleY: days[i] ? 1 : 0.3 }}
+              transition={{ duration: 0.8, ease: EASE_EXPO, delay: i * 0.04 }}
+            />
+            <span className="font-mono text-[10px] text-bone-faint">{d}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ── Rail tools (collapse · theme · settings) ─────────────────────────────────
+
+function RailTools({ collapsed, onToggleRail }: { collapsed: boolean; onToggleRail: () => void }) {
+  const { resolved, toggle } = useTheme();
+  const pathname = usePathname();
+  const settingsActive = pathname.startsWith('/settings');
+  const btn =
+    'relative flex h-12 items-center justify-center text-bone-faint transition-colors duration-400 ease-expo hover:bg-surface-hover hover:text-bone';
+  const isDark = resolved === 'dark';
+
+  return (
+    <div className={`grid border-t border-ink-line ${collapsed ? 'grid-cols-1' : 'grid-cols-3 divide-x divide-ink-line'}`}>
+      <button
+        type="button"
+        onClick={onToggleRail}
+        aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        title={collapsed ? 'Expand' : 'Collapse'}
+        className={btn}
+      >
+        {collapsed ? <PanelLeftOpen size={18} strokeWidth={1.5} /> : <PanelLeftClose size={18} strokeWidth={1.5} />}
+      </button>
+      <button
+        type="button"
+        onClick={toggle}
+        aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+        title={isDark ? 'Light theme' : 'Dark theme'}
+        className={`${btn} overflow-hidden ${collapsed ? 'border-t border-ink-line' : ''}`}
+      >
+        <AnimatePresence mode="popLayout" initial={false}>
+          <motion.span
+            key={resolved}
+            initial={{ y: 18, rotate: -60, opacity: 0 }}
+            animate={{ y: 0, rotate: 0, opacity: 1 }}
+            exit={{ y: -18, rotate: 60, opacity: 0 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+            className="flex"
+          >
+            {isDark ? <Sun size={18} strokeWidth={1.5} /> : <Moon size={18} strokeWidth={1.5} />}
+          </motion.span>
+        </AnimatePresence>
+      </button>
+      <Link
+        href="/settings"
+        aria-label="Settings"
+        title="Settings"
+        aria-current={settingsActive ? 'page' : undefined}
+        className={`${btn} ${settingsActive ? 'text-primary' : ''} ${collapsed ? 'border-t border-ink-line' : ''}`}
+      >
+        <Settings2 size={18} strokeWidth={1.5} />
+      </Link>
+    </div>
+  );
+}
+
+// ── Sidebar ───────────────────────────────────────────────────────────────────
 
 export function Sidebar() {
   const { user, clearAuth } = useAuthStore();
   const { sidebarCollapsed: collapsed, toggleSidebar } = useUIStore();
   const { data } = useDashboard();
   const router = useRouter();
-
   const streak = data?.stats.streakCurrent ?? 0;
   const activeDays: boolean[] = data?.stats.streakDays ?? Array(7).fill(false);
+  const width = collapsed ? RAIL_COLLAPSED : RAIL_EXPANDED;
 
   function logout() {
     clearAuth();
@@ -125,157 +224,86 @@ export function Sidebar() {
   }
 
   return (
-    <aside
-      className={`fixed left-0 top-0 h-full flex flex-col bg-[#0d0d0d] border-r border-[#1f1f1f] z-40 transition-all duration-200 ${
-        collapsed ? 'w-14' : 'w-52'
-      }`}
+    <motion.aside
+      aria-label="Primary"
+      className="fixed left-0 top-0 z-40 flex h-full flex-col border-r border-ink-line bg-ink"
+      initial={false}
+      animate={{ width }}
+      transition={SPRING_UI}
     >
-      {/* Toggle — right border, vertically centered */}
-      <button
-        onClick={toggleSidebar}
-        title={collapsed ? 'Expand' : 'Collapse'}
-        className="absolute -right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-[#e8400c] border border-[#ff5a2a] flex items-center justify-center text-white hover:bg-[#ff4d1a] transition-all z-50 shadow-md shadow-[#e8400c]/30"
-      >
-        {collapsed
-          ? <ChevronRight size={11} strokeWidth={2} />
-          : <ChevronLeft size={11} strokeWidth={2} />
-        }
-      </button>
-
-      {/* Header */}
       <Link
         href="/"
-        className={`flex items-center h-14 border-b border-[#1f1f1f] shrink-0 hover:bg-[#131313] transition-colors overflow-hidden ${
-          collapsed ? 'justify-center px-0' : 'gap-3 px-3'
+        aria-label="DeepChess home"
+        className={`flex h-[72px] shrink-0 items-center overflow-hidden border-b border-ink-line ${
+          collapsed ? 'justify-center' : 'gap-3 px-6'
         }`}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/logo.png" alt="DeepChess" width={26} height={26} className="shrink-0 rounded" style={{ background: '#0d0d0d' }} />
-        {!collapsed && (
-          <span className="text-sm font-bold tracking-widest uppercase text-zinc-100 whitespace-nowrap">
-            Deep<span className="text-[#e8400c]">Chess</span>
-          </span>
-        )}
+        <img src="/logo.png" alt="" width={30} height={30} className="shrink-0" />
+        <AnimatePresence initial={false}>
+          {!collapsed && (
+            <motion.span
+              className="display whitespace-nowrap text-[22px] text-bone"
+              initial={{ opacity: 0, x: -6 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -6, transition: { duration: 0.1 } }}
+              transition={{ duration: 0.5, ease: EASE_EXPO }}
+            >
+              deep<span className="display-serif text-primary">chess</span>
+            </motion.span>
+          )}
+        </AnimatePresence>
       </Link>
 
-      {/* Home */}
-      <div className="border-b border-[#1f1f1f]">
+      <div className="border-b border-ink-line py-1.5">
         <NavItem href="/" label="Home" icon={Home} collapsed={collapsed} />
       </div>
 
-      {/* Primary nav */}
-      <nav className="flex flex-col border-b border-[#1f1f1f] py-1 overflow-y-auto flex-1">
-        {!collapsed && (
-          <span className="px-3 pt-1.5 pb-1 text-[9px] font-semibold uppercase tracking-widest text-zinc-700">
-            Menu
-          </span>
-        )}
-        <DropRight
-          collapsed={collapsed}
-          triggerIcon={Swords}
-          triggerLabel="Play"
-          triggerHref="/play"
-          panelTitle="Play"
-          sections={PLAY_SECTIONS}
-        />
-        <DropRight
-          collapsed={collapsed}
-          triggerIcon={Dumbbell}
-          triggerLabel="Train"
-          triggerHref="/train"
-          panelTitle="Training Modes"
-          sections={TRAIN_SECTIONS}
-        />
-        <DropRight
-          collapsed={collapsed}
-          triggerIcon={BrainCircuit}
-          triggerLabel="Supercoach"
-          triggerHref="/supercoach"
-          panelTitle="Supercoach"
-          sections={SUPERCOACH_SECTIONS}
-        />
-        <DropRight
-          collapsed={collapsed}
-          triggerIcon={Wrench}
-          triggerLabel="Tools"
-          triggerHref="/tools"
-          panelTitle="Tools"
-          sections={TOOLS_SECTIONS}
-        />
+      <nav className="flex-1 overflow-y-auto py-1.5">
+        {!collapsed && <span className="eyebrow block px-6 pb-2 pt-3">Menu</span>}
+        <DropRight railWidth={width} collapsed={collapsed} triggerIcon={Swords} triggerLabel="Play" triggerHref="/play" panelTitle="Play" sections={PLAY_SECTIONS} />
+        <DropRight railWidth={width} collapsed={collapsed} triggerIcon={Dumbbell} triggerLabel="Train" triggerHref="/train" panelTitle="Training" sections={TRAIN_SECTIONS} />
+        <DropRight railWidth={width} collapsed={collapsed} triggerIcon={BrainCircuit} triggerLabel="Supercoach" triggerHref="/supercoach" panelTitle="Supercoach" sections={SUPERCOACH_SECTIONS} />
+        <DropRight railWidth={width} collapsed={collapsed} triggerIcon={Wrench} triggerLabel="Tools" triggerHref="/tools" panelTitle="Tools" sections={TOOLS_SECTIONS} />
       </nav>
 
-      {/* Bottom */}
       <div className="shrink-0">
+        {!collapsed && <Streak streak={streak} days={activeDays} />}
 
-        {/* Day streak — expanded only */}
-        {!collapsed && (
-          <div className="mx-3 mb-3 p-3 rounded-xl bg-[#111] border border-[#1f1f1f]">
-            <div className="flex items-center justify-between mb-2.5">
-              <div className="flex items-center gap-1.5">
-                <Flame size={11} strokeWidth={2} className="text-[#e8400c]" />
-                <span className="text-[9px] font-semibold uppercase tracking-widest text-zinc-500">
-                  Day Streak
-                </span>
-              </div>
-              <span className="font-mono text-xs font-bold text-[#e8400c]">{streak}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              {DAYS.map((d, i) => (
-                <div
-                  key={i}
-                  className={`w-6 h-6 rounded-md flex items-center justify-center text-[8px] font-bold transition-colors ${
-                    activeDays[i]
-                      ? 'bg-[#e8400c] text-white shadow-sm shadow-[#e8400c33]'
-                      : 'bg-[#1a1a1a] text-zinc-700'
-                  }`}
-                >
-                  {d}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* User / auth */}
-        <div className="border-t border-[#1f1f1f]">
+        <RailTools collapsed={collapsed} onToggleRail={toggleSidebar} />
+        <div className="border-t border-ink-line">
           {user ? (
             <button
               onClick={logout}
-              title={collapsed ? user.username : undefined}
-              className={`w-full flex items-center h-14 text-zinc-400 hover:bg-[#161616] transition-all group ${
-                collapsed ? 'justify-center px-0' : 'gap-3 px-4'
+              title={collapsed ? `Sign out ${user.username}` : undefined}
+              className={`group flex h-16 w-full items-center text-bone-dim transition-colors duration-400 ease-expo hover:text-bone ${
+                collapsed ? 'justify-center' : 'gap-3.5 px-6'
               }`}
             >
-              {/* Avatar */}
-              <div className="w-8 h-8 rounded-full bg-[#e8400c] flex items-center justify-center text-[11px] font-bold text-white shrink-0 ring-2 ring-[#2a2a2a] group-hover:ring-[#e8400c]/40 transition-all">
-                {user.username[0].toUpperCase()}
-              </div>
-              {/* Name + logout — expanded only */}
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center border border-ink-line-strong font-mono text-[13px] font-medium uppercase text-bone transition-colors duration-400 group-hover:border-primary group-hover:text-primary">
+                {user.username[0]}
+              </span>
               {!collapsed && (
                 <>
-                  <span className="text-xs font-semibold text-zinc-200 truncate flex-1 text-left">
-                    {user.username}
-                  </span>
-                  <LogOut size={12} strokeWidth={1.75} className="shrink-0 text-zinc-700 opacity-0 group-hover:opacity-100 group-hover:text-red-400 transition-all" />
+                  <span className="flex-1 truncate text-left text-[15px] font-medium tracking-tight">{user.username}</span>
+                  <LogOut size={15} strokeWidth={1.5} className="shrink-0 text-bone-faint opacity-0 transition-opacity duration-400 group-hover:opacity-100" />
                 </>
               )}
             </button>
           ) : (
             <Link
               href="/login"
-              title={collapsed ? 'Sign In' : undefined}
-              className={`flex items-center h-14 text-zinc-500 hover:text-zinc-100 hover:bg-[#161616] transition-all ${
-                collapsed ? 'justify-center px-0' : 'gap-3 px-4'
+              title={collapsed ? 'Sign in' : undefined}
+              className={`flex h-16 items-center text-bone-faint transition-colors duration-400 ease-expo hover:text-bone ${
+                collapsed ? 'justify-center' : 'gap-4 px-6'
               }`}
             >
-              <div className="w-8 h-8 rounded-full border border-[#2a2a2a] flex items-center justify-center shrink-0">
-                <LogIn size={13} strokeWidth={1.75} />
-              </div>
-              {!collapsed && <span className="text-xs font-medium">Sign In</span>}
+              <LogIn size={19} strokeWidth={1.5} className="shrink-0" />
+              {!collapsed && <span className="text-[15px] font-medium tracking-tight">Sign in</span>}
             </Link>
           )}
         </div>
       </div>
-    </aside>
+    </motion.aside>
   );
 }

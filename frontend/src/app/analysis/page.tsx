@@ -1,250 +1,293 @@
 'use client';
-
-import { Suspense } from 'react';
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Chess } from 'chess.js';
-import { PuzzleBoard } from '@/components/board/PuzzleBoard';
-import { EvalBar } from '@/components/analysis/EvalBar';
-import { MoveList, type MoveEntry } from '@/components/analysis/MoveList';
-import { AnalysisPanel } from '@/components/analysis/AnalysisPanel';
+import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, Copy, Check, FlipVertical2, Undo2 } from 'lucide-react';
+import { Board, type Arrow } from '@/components/board/Board';
+import { EvalBar } from '@/components/board/EvalBar';
+import { GameMoveList } from '@/components/play/GameMoveList';
 import { ChatPanel } from '@/components/chat/ChatPanel';
-import { useStockfish } from '@/hooks/useStockfish';
-import { apiClient } from '@/lib/api/client';
-import { RotateCcw, Upload } from 'lucide-react';
+import { EngineLines } from '@/components/analysis/EngineLines';
+import { EvalGraph } from '@/components/analysis/EvalGraph';
+import { ReviewPanel } from '@/components/analysis/ReviewPanel';
+import { lineKey, terminalScore } from '@/components/analysis/review';
+import { useAnalysisLine } from '@/components/analysis/useAnalysisLine';
+import { useGameReview } from '@/components/analysis/useGameReview';
+import { useGameSource } from '@/components/analysis/useGameSource';
+import { useLiveEngine } from '@/components/analysis/useLiveEngine';
+import { Button, ButtonLink, Kbd, Page, PageHeader, Reveal, Segmented, Skeleton, Toggle } from '@/components/ui';
+import { useBoardSize } from '@/hooks/useBoardSize';
+import { useEngine } from '@/hooks/useEngine';
+import { buildPgn, safeChess, type Color, type Score } from '@/lib/chess';
 
-const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+type Tab = 'analysis' | 'coach';
+type Copied = 'fen' | 'pgn' | null;
 
-// ── helpers ───────────────────────────────────────────────────────────────────
+const TABS = [
+  { value: 'analysis', label: 'Analysis' },
+  { value: 'coach', label: 'Coach' },
+] as const;
 
-function pgnToMoves(pgn: string): MoveEntry[] {
-  try {
-    const chess = new Chess();
-    chess.loadPgn(pgn);
-    return chess.history({ verbose: true }).map((m: any) => ({
-      san: m.san,
-      fen: m.after,
-      from: m.from,
-      to: m.to,
-    }));
-  } catch { return []; }
+const DEPTHS = [
+  { value: '12', label: '12' },
+  { value: '16', label: '16' },
+  { value: '20', label: '20' },
+  { value: '24', label: '24' },
+] as const;
+
+const ARROW_COLORS = ['rgb(var(--primary))', 'rgb(var(--info) / 0.55)', 'rgb(var(--info) / 0.35)'] as const;
+
+function gameOverLabel(fen: string): string | null {
+  const g = safeChess(fen);
+  if (g.isCheckmate()) return 'Checkmate';
+  if (g.isStalemate()) return 'Stalemate';
+  if (g.isGameOver()) return 'Drawn position';
+  return null;
 }
 
-function fenAtCursor(moves: MoveEntry[], cursor: number): string {
-  if (cursor < 0 || moves.length === 0) return START_FEN;
-  return moves[cursor]?.fen ?? START_FEN;
-}
+function AnalysisView() {
+  const params = useSearchParams();
+  const source = useGameSource(params.get('game') ?? params.get('gameId'), params.get('fen'));
+  const line = useAnalysisLine();
+  const { state, fen } = line;
+  const { load, goTo, play } = line;
+  const engine = useEngine();
+  const review = useGameReview(engine);
 
-function lastMoveAtCursor(moves: MoveEntry[], cursor: number): [string, string] | null {
-  if (cursor < 0 || !moves[cursor]) return null;
-  return [moves[cursor].from, moves[cursor].to];
-}
-
-// ── page ──────────────────────────────────────────────────────────────────────
-
-function AnalysisPageInner() {
-  const searchParams = useSearchParams();
-  const gameId = searchParams.get('game') ?? searchParams.get('gameId');
-
-  // Game / position state
-  const [moves, setMoves]       = useState<MoveEntry[]>([]);
-  const [cursor, setCursor]     = useState(-1);
-  const [opening, setOpening]   = useState<string | null>(null);
-  const [orientation, setOrientation] = useState<'white' | 'black'>('white');
-  const [loadingGame, setLoadingGame] = useState(false);
-
-  // Free-play mode (no game loaded)
-  const [freeChess]  = useState(() => new Chess());
-  const [freeMoves, setFreeMoves] = useState<MoveEntry[]>([]);
-  const [freeCursor, setFreeCursor] = useState(-1);
-  const isFreeMode = moves.length === 0 && freeMoves.length === 0 && !loadingGame;
-
-  // Engine
-  const { ready, analyzing, result, lines, analyze, stop } = useStockfish();
-  const [depth, setDepth] = useState(18);
-  const [autoAnalyze, setAutoAnalyze] = useState(false);
-  const analyzeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Active state (game mode vs free mode)
-  const activeMoves  = moves.length > 0 ? moves  : freeMoves;
-  const activeCursor = moves.length > 0 ? cursor : freeCursor;
-  const setActiveCursor = moves.length > 0 ? setCursor : setFreeCursor;
-
-  const currentFen      = fenAtCursor(activeMoves, activeCursor);
-  const currentLastMove = lastMoveAtCursor(activeMoves, activeCursor);
-
-  // ── Load game from URL param ──────────────────────────────────────────────
+  const [orientation, setOrientation] = useState<Color>('white');
+  const [tab, setTab] = useState<Tab>('analysis');
+  const [liveOn, setLiveOn] = useState(true);
+  const [depth, setDepth] = useState(16);
+  const [copied, setCopied] = useState<Copied>(null);
+  const [sizeRef, size] = useBoardSize<HTMLDivElement>({ min: 280, max: 680 });
 
   useEffect(() => {
-    if (!gameId) return;
-    setLoadingGame(true);
-    apiClient.get<{ pgn: string; opening?: string; white?: string; black?: string }>(`/games/${gameId}`)
-      .then((g) => {
-        const parsed = pgnToMoves(g.pgn);
-        setMoves(parsed);
-        setCursor(parsed.length - 1);
-        setOpening(g.opening ?? null);
-      })
-      .catch(() => {})
-      .finally(() => setLoadingGame(false));
-  }, [gameId]);
+    if (!source.game) return;
+    load(source.game.startFen, source.game.plies);
+    setOrientation(source.game.orientation);
+  }, [source.game, load]);
 
-  // ── Auto-analyze on cursor change ─────────────────────────────────────────
+  const live = useLiveEngine(engine, fen, liveOn && !review.running, depth);
+  const key = lineKey(state.plies);
+  const reviewCurrent = review.result !== null && review.result.key === key;
+  const meta = source.game?.meta ?? null;
+  const over = gameOverLabel(fen);
 
-  useEffect(() => {
-    if (!autoAnalyze || !ready) return;
-    if (analyzeTimerRef.current) clearTimeout(analyzeTimerRef.current);
-    analyzeTimerRef.current = setTimeout(() => analyze(currentFen, depth), 300);
-    return () => { if (analyzeTimerRef.current) clearTimeout(analyzeTimerRef.current); };
-  }, [currentFen, autoAnalyze, ready, depth, analyze]);
+  const score: Score | null = live.lines[0] ?? (reviewCurrent ? review.result?.scores[state.cursor] ?? null : null) ?? terminalScore(fen);
 
-  // ── Keyboard navigation ───────────────────────────────────────────────────
+  const arrows = useMemo<Arrow[]>(() => {
+    if (!liveOn || review.running) return [];
+    return live.lines.flatMap((l, i) => {
+      const uci = l.pv[0];
+      return uci ? [{ from: uci.slice(0, 2), to: uci.slice(2, 4), color: ARROW_COLORS[i] ?? ARROW_COLORS[2] }] : [];
+    });
+  }, [live.lines, liveOn, review.running]);
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (e.key === 'ArrowLeft')  setActiveCursor((c) => Math.max(-1, c - 1));
-      if (e.key === 'ArrowRight') setActiveCursor((c) => Math.min(activeMoves.length - 1, c + 1));
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [activeMoves.length, setActiveCursor]);
+  const lastPly = state.cursor > 0 ? state.plies[state.cursor - 1] : null;
+  const blackFirst = state.startFen.split(' ')[1] === 'b';
+  const offset = blackFirst ? 1 : 0;
+  const moves = useMemo(() => [...(blackFirst ? ['\u2026'] : []), ...state.plies.map((p) => p.san)], [blackFirst, state.plies]);
+  const annotations = useMemo(
+    () => (reviewCurrent && review.result ? [...(blackFirst ? [null] : []), ...review.result.classes] : undefined),
+    [reviewCurrent, review.result, blackFirst],
+  );
+  const startMoveNumber = Number(state.startFen.split(' ')[5] ?? 1);
+  const total = state.plies.length;
 
-  // ── Free-play board move ──────────────────────────────────────────────────
+  const pgn = useCallback(
+    () =>
+      buildPgn(
+        state.plies.map((p) => p.san),
+        meta ? { White: meta.white, Black: meta.black, Result: meta.result } : {},
+        state.startFen,
+      ),
+    [state.plies, state.startFen, meta],
+  );
 
-  function handleFreeMove(from: string, to: string) {
-    // Only allow moves at the end of the line
-    if (freeCursor !== freeMoves.length - 1 && freeMoves.length > 0) return;
+  const copy = async (kind: Exclude<Copied, null>, text: string) => {
     try {
-      const chess = new Chess(currentFen);
-      const result = chess.move({ from: from as any, to: to as any, promotion: 'q' });
-      if (!result) return;
-      const newEntry: MoveEntry = { san: result.san, fen: result.after, from, to };
-      setFreeMoves((p) => [...p, newEntry]);
-      setFreeCursor(freeMoves.length); // new last index
-    } catch { /* illegal */ }
-  }
-
-  // ── Toggle engine ─────────────────────────────────────────────────────────
-
-  function toggleEngine() {
-    if (analyzing) {
-      stop();
-      setAutoAnalyze(false);
-    } else {
-      setAutoAnalyze(true);
-      analyze(currentFen, depth);
+      await navigator.clipboard.writeText(text);
+      setCopied(kind);
+      window.setTimeout(() => setCopied(null), 1600);
+    } catch {
+      setCopied(null);
     }
-  }
+  };
 
-  // ── Reset free board ──────────────────────────────────────────────────────
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target;
+      if (t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const handlers: Record<string, () => void> = {
+        ArrowLeft: () => goTo(state.cursor - 1),
+        ArrowRight: () => goTo(state.cursor + 1),
+        Home: () => goTo(0),
+        End: () => goTo(total),
+        f: () => setOrientation((o) => (o === 'white' ? 'black' : 'white')),
+        F: () => setOrientation((o) => (o === 'white' ? 'black' : 'white')),
+      };
+      const run = handlers[e.key];
+      if (!run) return;
+      e.preventDefault();
+      e.stopPropagation();
+      run();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [goTo, state.cursor, total]);
 
-  function resetFree() {
-    setFreeMoves([]);
-    setFreeCursor(-1);
-    stop();
-    setAutoAnalyze(false);
-  }
+  const nav = [
+    { label: 'First move', icon: ChevronFirst, run: () => goTo(0), off: state.cursor === 0 },
+    { label: 'Previous move', icon: ChevronLeft, run: () => goTo(state.cursor - 1), off: state.cursor === 0 },
+    { label: 'Next move', icon: ChevronRight, run: () => goTo(state.cursor + 1), off: state.cursor === total },
+    { label: 'Last move', icon: ChevronLast, run: () => goTo(total), off: state.cursor === total },
+  ];
 
-  // ── Render ────────────────────────────────────────────────────────────────
-
-  const boardDisabled = moves.length > 0;
+  const players = meta ? `${meta.white} vs ${meta.black}` : null;
 
   return (
-    <div className="flex overflow-hidden bg-[#0a0a0a]" style={{ height: '100vh' }}>
+    <Page width="wide">
+      <PageHeader
+        size="md"
+        eyebrow={meta ? `Analysis \u2014 ${meta.result}` : 'Tools \u2014 Analysis'}
+        title="Analysis"
+        accent="board"
+        description={players ? `${players}${meta?.opening ? ` \u00b7 ${meta.opening}` : ''}` : 'Move freely, branch from any position, and ask Stockfish what it thinks.'}
+        aside={
+          <div className="flex gap-2">
+            <ButtonLink href="/import" size="sm">
+              Import PGN
+            </ButtonLink>
+            <ButtonLink href="/tools/editor" size="sm">
+              Board editor
+            </ButtonLink>
+          </div>
+        }
+      />
+      {source.message && (
+        <p role="alert" className="mb-8 border-y border-ink-line py-3 text-[13px] text-warn">
+          {source.message}
+        </p>
+      )}
+      <div className="grid items-start gap-12 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <Reveal index={3} className="min-w-0">
+          <div className="max-w-[706px]">
+            <div className="flex items-start gap-3">
+              <EvalBar score={score} orientation={orientation} height={size} />
+              <div ref={sizeRef} className="aspect-square w-full max-w-[680px]">
+                {source.status === 'loading' ? (
+                  <Skeleton className="h-full w-full" />
+                ) : (
+                  <Board fen={fen} orientation={orientation} movable="both" lastMove={lastPly ? [lastPly.from, lastPly.to] : null} onMove={play} arrows={arrows} boardSize={size} />
+                )}
+              </div>
+            </div>
+            <div className="mt-4 flex flex-wrap items-center gap-1 pl-[26px]" role="toolbar" aria-label="Board controls">
+              {nav.map(({ label, icon: Icon, run, off }) => (
+                <Button key={label} variant="ghost" size="sm" aria-label={label} title={label} onClick={run} disabled={off}>
+                  <Icon size={18} strokeWidth={1.5} />
+                </Button>
+              ))}
+              <Button variant="ghost" size="sm" aria-label="Flip board" title="Flip board (F)" onClick={() => setOrientation((o) => (o === 'white' ? 'black' : 'white'))}>
+                <FlipVertical2 size={16} strokeWidth={1.5} />
+              </Button>
+              {state.undo && (
+                <Button variant="ghost" size="sm" icon={<Undo2 size={14} strokeWidth={1.75} />} onClick={line.undoBranch}>
+                  Undo branch
+                </Button>
+              )}
+              <span className="mx-auto" />
+              <Button size="sm" icon={copied === 'fen' ? <Check size={14} strokeWidth={1.75} /> : <Copy size={14} strokeWidth={1.75} />} onClick={() => void copy('fen', fen)}>
+                {copied === 'fen' ? 'Copied' : 'FEN'}
+              </Button>
+              <Button size="sm" icon={copied === 'pgn' ? <Check size={14} strokeWidth={1.75} /> : <Copy size={14} strokeWidth={1.75} />} onClick={() => void copy('pgn', pgn())}>
+                {copied === 'pgn' ? 'Copied' : 'PGN'}
+              </Button>
+            </div>
+            <p className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 pl-[26px] text-[12px] text-bone-faint">
+              <span className="flex items-center gap-1.5"><Kbd>←</Kbd><Kbd>→</Kbd> step</span>
+              <span className="flex items-center gap-1.5"><Kbd>Home</Kbd><Kbd>End</Kbd> jump</span>
+              <span className="flex items-center gap-1.5"><Kbd>F</Kbd> flip</span>
+            </p>
+            {reviewCurrent && review.result && (
+              <div className="mt-8 pl-[26px]">
+                <span className="eyebrow mb-3 block">Evaluation</span>
+                <EvalGraph scores={review.result.scores} cursor={state.cursor} onSelect={goTo} />
+              </div>
+            )}
+          </div>
+        </Reveal>
 
-      {/* ── Left: move list ── */}
-      <aside className="w-52 border-r border-[#1f1f1f] flex flex-col bg-[#0d0d0d] shrink-0">
-        <div className="px-4 h-10 flex items-center justify-between border-b border-[#1f1f1f] shrink-0">
-          <span className="text-[10px] font-semibold tracking-widest uppercase text-zinc-600">Moves</span>
-          {activeMoves.length > 0 && (
-            <button onClick={resetFree} title="Reset board"
-              className="text-zinc-700 hover:text-zinc-400 transition-colors">
-              <RotateCcw size={11} strokeWidth={1.75} />
-            </button>
+        <Reveal index={4} className="flex min-w-0 flex-col gap-8">
+          <Segmented options={TABS} value={tab} onChange={setTab} label="Panel" />
+          {tab === 'coach' ? (
+            <ChatPanel fen={fen} className="h-[620px]" />
+          ) : (
+            <>
+              <section aria-label="Engine">
+                <div className="mb-3 flex items-baseline justify-between">
+                  <span className="eyebrow">Stockfish 16</span>
+                  <span className="tnum font-mono text-[12px] text-bone-faint">
+                    {liveOn && live.depth > 0 ? `depth ${live.depth}/${depth}` : ''}
+                  </span>
+                </div>
+                <EngineLines
+                  fen={fen}
+                  lines={live.lines}
+                  enabled={liveOn && !review.running}
+                  ready={engine !== null}
+                  searching={live.searching}
+                  gameOver={over}
+                  onPlay={play}
+                />
+                <div className="mt-3">
+                  <Toggle id="engine-on" label="Live engine" checked={liveOn} onChange={setLiveOn} />
+                  <div className="flex items-center justify-between border-t border-ink-line pt-4">
+                    <span className="eyebrow">Depth</span>
+                    <Segmented size="sm" label="Search depth" options={DEPTHS} value={String(depth)} onChange={(v) => setDepth(Number(v))} />
+                  </div>
+                </div>
+              </section>
+              <section aria-label="Game review" className="border-t border-ink-line pt-6">
+                <span className="eyebrow mb-4 block">Review</span>
+                <ReviewPanel
+                  canReview={total > 0}
+                  running={review.running}
+                  done={review.done}
+                  total={review.total}
+                  failed={review.failed}
+                  result={review.result}
+                  current={reviewCurrent}
+                  engineReady={engine !== null}
+                  onStart={() => review.start(state.startFen, state.plies)}
+                  onCancel={review.cancel}
+                />
+              </section>
+              <section aria-label="Moves" className="border-t border-ink-line pt-6">
+                <span className="eyebrow mb-3 block">Moves</span>
+                <div className="flex h-[280px] flex-col border-y border-ink-line">
+                  <GameMoveList
+                    moves={moves}
+                    currentIndex={state.cursor - 1 + offset}
+                    onClickMove={(i) => goTo(i - offset + 1)}
+                    annotations={annotations}
+                    startMoveNumber={startMoveNumber}
+                    emptyText="Make a move on the board to begin."
+                  />
+                </div>
+              </section>
+            </>
           )}
-        </div>
-        {loadingGame ? (
-          <div className="flex-1 flex items-center justify-center">
-            <span className="text-[11px] text-zinc-700">Loading…</span>
-          </div>
-        ) : (
-          <MoveList
-            moves={activeMoves}
-            cursor={activeCursor}
-            opening={opening}
-            onGoto={setActiveCursor}
-          />
-        )}
-      </aside>
-
-      {/* ── Center: board ── */}
-      <main className="flex-1 flex items-center justify-center bg-[#0a0a0a] p-6 gap-4 overflow-hidden min-w-0">
-        <EvalBar
-          eval_={result?.eval ?? 0}
-          mate={result?.mate ?? null}
-          height={480}
-        />
-
-        <div className="flex flex-col gap-0 shrink-0">
-          {/* Black player bar */}
-          <div className="h-9 flex items-center gap-2 px-3 bg-[#0d0d0d] border border-[#1f1f1f] border-b-0 rounded-t-lg">
-            <div className="w-4 h-4 rounded-sm bg-[#1a1a1a] border border-zinc-600 flex items-center justify-center shrink-0">
-              <span className="text-[9px] text-zinc-300">♟</span>
-            </div>
-            <span className="text-xs font-medium text-zinc-400">Black</span>
-          </div>
-
-          <div style={{ width: 480, height: 480 }}>
-            <PuzzleBoard
-              fen={currentFen}
-              orientation={orientation}
-              lastMove={currentLastMove}
-              flash={null}
-              onMove={handleFreeMove}
-              disabled={boardDisabled}
-            />
-          </div>
-
-          {/* White player bar */}
-          <div className="h-9 flex items-center gap-2 px-3 bg-[#0d0d0d] border border-[#1f1f1f] border-t-0 rounded-b-lg">
-            <div className="w-4 h-4 rounded-sm bg-zinc-100 border border-zinc-300 flex items-center justify-center shrink-0">
-              <span className="text-[9px] text-zinc-800">♙</span>
-            </div>
-            <span className="text-xs font-medium text-zinc-400">White</span>
-            <button
-              onClick={() => setOrientation((o) => o === 'white' ? 'black' : 'white')}
-              title="Flip board"
-              className="ml-auto text-zinc-700 hover:text-zinc-400 transition-colors"
-            >
-              <RotateCcw size={11} strokeWidth={1.75} />
-            </button>
-          </div>
-        </div>
-      </main>
-
-      {/* ── Right: engine + chat ── */}
-      <aside className="w-72 border-l border-[#1f1f1f] flex flex-col bg-[#0d0d0d] shrink-0 overflow-hidden">
-        <AnalysisPanel
-          result={result}
-          lines={lines}
-          analyzing={analyzing}
-          depth={depth}
-          onDepthChange={(d) => { setDepth(d); if (autoAnalyze) analyze(currentFen, d); }}
-          onToggle={toggleEngine}
-        />
-        <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-          <ChatPanel fen={currentFen} />
-        </div>
-      </aside>
-    </div>
+        </Reveal>
+      </div>
+    </Page>
   );
 }
 
 export default function AnalysisPage() {
   return (
-    <Suspense fallback={<div className="flex-1 flex items-center justify-center bg-[#0a0a0a] h-screen"><span className="text-zinc-700 text-sm">Loading…</span></div>}>
-      <AnalysisPageInner />
+    <Suspense fallback={null}>
+      <AnalysisView />
     </Suspense>
   );
 }

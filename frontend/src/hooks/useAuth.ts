@@ -8,6 +8,13 @@ interface AuthResponse {
   user: { id: string; email: string; username: string };
 }
 
+/** Post-login destination from ?next=, restricted to same-site paths. */
+function nextPath(): string {
+  if (typeof window === 'undefined') return '/play';
+  const next = new URLSearchParams(window.location.search).get('next');
+  return next && next.startsWith('/') && !next.startsWith('//') ? next : '/play';
+}
+
 export function useAuth() {
   const { setAuth, clearAuth, user, token, isAuthenticated } = useAuthStore();
   const [loading, setLoading] = useState(false);
@@ -20,9 +27,9 @@ export function useAuth() {
     try {
       const res = await apiClient.post<AuthResponse>('/auth/login', { email, password });
       setAuth(res.user, res.token);
-      router.push('/play');
-    } catch (e: any) {
-      setError(e.message ?? 'Login failed');
+      router.push(nextPath());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Login failed');
     } finally {
       setLoading(false);
     }
@@ -34,9 +41,9 @@ export function useAuth() {
     try {
       const res = await apiClient.post<AuthResponse>('/auth/register', { email, password, username });
       setAuth(res.user, res.token);
-      router.push('/play');
-    } catch (e: any) {
-      setError(e.message ?? 'Registration failed');
+      router.push(nextPath());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Registration failed');
     } finally {
       setLoading(false);
     }

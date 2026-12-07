@@ -1,10 +1,13 @@
-import { useRef, useCallback, useState } from 'react';
+import { useRef, useCallback } from 'react';
+import { useTheme } from '@/context/ThemeContext';
 
-type SoundType = 'move' | 'capture' | 'check' | 'castle' | 'promote' | 'end';
+export type SoundType = 'move' | 'capture' | 'check' | 'castle' | 'promote' | 'end';
 
 function createCtx(): AudioContext | null {
   if (typeof window === 'undefined') return null;
-  return new (window.AudioContext || (window as any).webkitAudioContext)();
+  const w = window as Window & { webkitAudioContext?: typeof AudioContext };
+  const Ctor = window.AudioContext ?? w.webkitAudioContext;
+  return Ctor ? new Ctor() : null;
 }
 
 function playTone(ctx: AudioContext, freq: number, dur: number, vol = 0.18, type: OscillatorType = 'sine') {
@@ -31,7 +34,8 @@ const SOUNDS: Record<SoundType, (ctx: AudioContext) => void> = {
 
 export function useSound() {
   const ctxRef = useRef<AudioContext | null>(null);
-  const [muted, setMuted] = useState(false);
+  const { sound, setSound } = useTheme();
+  const muted = !sound;
 
   const play = useCallback((type: SoundType) => {
     if (muted) return;
@@ -42,7 +46,7 @@ export function useSound() {
     SOUNDS[type]?.(ctx);
   }, [muted]);
 
-  const toggleMute = useCallback(() => setMuted((m) => !m), []);
+  const toggleMute = useCallback(() => setSound(!sound), [setSound, sound]);
 
   return { play, muted, toggleMute };
 }

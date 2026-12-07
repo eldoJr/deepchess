@@ -1,78 +1,70 @@
 'use client';
-
 import { useState } from 'react';
-import { Calculator } from 'lucide-react';
+import { ExpectedCurve } from '@/components/tools/ExpectedCurve';
+import { NumberStepper } from '@/components/tools/NumberStepper';
+import { CountUp, Page, PageHeader, Reveal, Section, Segmented, Stat, StatStrip } from '@/components/ui';
 
-function expected(ra: number, rb: number) {
-  return 1 / (1 + Math.pow(10, (rb - ra) / 400));
-}
+type KChoice = '10' | '20' | '32' | '40' | 'custom';
 
-function delta(ra: number, rb: number, score: number, k = 20) {
-  return Math.round(k * (score - expected(ra, rb)));
-}
+const K_OPTIONS = [
+  { value: '10', label: '10' },
+  { value: '20', label: '20' },
+  { value: '32', label: '32' },
+  { value: '40', label: '40' },
+  { value: 'custom', label: 'Custom' },
+] as const;
 
-export default function EloCalculatorPage() {
-  const [myElo, setMyElo] = useState(1200);
-  const [oppElo, setOppElo] = useState(1200);
-  const [k, setK] = useState(20);
+const expectedScore = (mine: number, theirs: number) => 1 / (1 + Math.pow(10, (theirs - mine) / 400));
 
-  const win  = delta(myElo, oppElo, 1, k);
-  const draw = delta(myElo, oppElo, 0.5, k);
-  const loss = delta(myElo, oppElo, 0, k);
+export default function EloPage() {
+  const [mine, setMine] = useState(1500);
+  const [theirs, setTheirs] = useState(1600);
+  const [choice, setChoice] = useState<KChoice>('20');
+  const [custom, setCustom] = useState(24);
+
+  const k = choice === 'custom' ? custom : Number(choice);
+  const expected = expectedScore(mine, theirs);
+  const change = (score: number) => k * (score - expected);
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] px-8 py-8 max-w-[600px] mx-auto">
-      <div className="mb-8">
-        <div className="flex items-center gap-2 mb-3">
-          <span className="w-0.5 h-4 bg-[#e8400c]" />
-          <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-600">Tools</span>
-        </div>
-        <div className="flex items-center gap-3">
-          <Calculator size={18} strokeWidth={1.5} className="text-[#e8400c]" />
-          <h1 className="text-2xl font-bold text-zinc-100">Elo Calculator</h1>
-        </div>
-        <p className="text-sm text-zinc-600 mt-1">Estimate rating change from any result.</p>
-      </div>
-
-      <div className="flex flex-col gap-4">
-        {[
-          { label: 'Your Elo', value: myElo, set: setMyElo },
-          { label: 'Opponent Elo', value: oppElo, set: setOppElo },
-          { label: `K-Factor: ${k}`, value: k, set: setK, min: 10, max: 40 },
-        ].map(({ label, value, set, min = 400, max = 3200 }) => (
-          <div key={label} className="flex flex-col gap-2">
-            <label className="text-[10px] font-bold uppercase tracking-widest text-zinc-600">{label}</label>
-            <div className="flex items-center gap-3">
-              <input type="range" min={min} max={max} value={value} onChange={(e) => set(Number(e.target.value))} className="flex-1 accent-[#e8400c]" />
-              <input type="number" value={value} onChange={(e) => set(Number(e.target.value))}
-                className="w-20 bg-[#0f0f0f] border border-[#1f1f1f] rounded-lg px-3 py-2 text-xs font-mono text-zinc-300 outline-none focus:border-[#e8400c]/40 text-center" />
-            </div>
+    <Page>
+      <PageHeader eyebrow="Tools — Rating" title="Elo" accent="calculator." description="See what a single result does to your rating, and how likely each result was to begin with." />
+      <div className="grid items-start gap-20 xl:grid-cols-[minmax(0,460px)_minmax(0,1fr)]">
+        <Reveal index={3} className="flex flex-col gap-9">
+          <NumberStepper id="elo-mine" label="Your rating" value={mine} min={100} max={3500} step={25} onChange={setMine} />
+          <NumberStepper id="elo-theirs" label="Opponent rating" value={theirs} min={100} max={3500} step={25} onChange={setTheirs} />
+          <div className="flex flex-col gap-3">
+            <span className="eyebrow">K-factor</span>
+            <Segmented options={K_OPTIONS} value={choice} onChange={setChoice} label="K-factor" />
+            {choice === 'custom' && (
+              <div className="mt-3">
+                <NumberStepper id="elo-k" label="Custom K" value={custom} min={1} max={100} step={1} onChange={setCustom} />
+              </div>
+            )}
+            <p className="text-[12.5px] text-bone-faint">Higher K moves ratings faster. FIDE uses 40 for new players, 20 below 2400, 10 above.</p>
           </div>
-        ))}
+        </Reveal>
 
-        <div className="grid grid-cols-3 gap-3 mt-2">
-          {[
-            { label: 'Win', value: win,  color: '#10b981' },
-            { label: 'Draw', value: draw, color: '#e8400c' },
-            { label: 'Loss', value: loss, color: '#ef4444' },
-          ].map(({ label, value, color }) => (
-            <div key={label} className="p-4 bg-[#0f0f0f] border border-[#1f1f1f] rounded-2xl flex flex-col items-center gap-1">
-              <span className="text-[10px] text-zinc-600 uppercase tracking-widest">{label}</span>
-              <span className="text-2xl font-bold font-mono" style={{ color }}>
-                {value >= 0 ? '+' : ''}{value}
-              </span>
-              <span className="text-[10px] text-zinc-700 font-mono">{myElo + value}</span>
-            </div>
-          ))}
-        </div>
-
-        <div className="p-4 bg-[#111] border border-[#1f1f1f] rounded-xl">
-          <p className="text-[10px] text-zinc-600 uppercase tracking-widest mb-1">Expected Score</p>
-          <p className="text-sm text-zinc-400">
-            You are expected to score <span className="text-zinc-200 font-semibold font-mono">{(expected(myElo, oppElo) * 100).toFixed(1)}%</span> against this opponent.
-          </p>
-        </div>
+        <Reveal index={4} className="flex min-w-0 flex-col gap-14">
+          <div>
+            <span className="eyebrow">Expected score</span>
+            <p className="display tnum mt-3 text-[clamp(64px,7vw,112px)] text-primary" aria-live="polite">
+              <CountUp value={expected} decimals={2} />
+            </p>
+            <p className="mt-2 text-[13px] text-bone-faint">
+              You are expected to score <span className="tnum font-mono text-bone-dim">{(expected * 100).toFixed(1)}%</span> of the points against this opponent.
+            </p>
+          </div>
+          <StatStrip>
+            <Stat label="If you win" value={change(1)} signed decimals={1} tone="good" size="lg" />
+            <Stat label="If you draw" value={change(0.5)} signed decimals={1} size="lg" />
+            <Stat label="If you lose" value={change(0)} signed decimals={1} tone="bad" size="lg" />
+          </StatStrip>
+          <Section title="Expected score" accent="by rating gap">
+            <ExpectedCurve diff={mine - theirs} />
+          </Section>
+        </Reveal>
       </div>
-    </div>
+    </Page>
   );
 }

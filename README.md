@@ -7,10 +7,10 @@ An intelligent chess analysis platform that combines Stockfish engine evaluation
 | Layer     | Technology                              |
 |-----------|-----------------------------------------|
 | Frontend  | Next.js 14 (App Router), TypeScript, Tailwind CSS, Zustand |
-| Backend   | Node.js, Express, TypeScript, Socket.IO |
-| AI/LLM    | OpenAI GPT-4 / Anthropic Claude         |
+| Backend   | Python, FastAPI, python-socketio (`backend-py/`); legacy Node/Express in `backend/` |
+| AI/LLM    | NVIDIA NIM (OpenAI-compatible), grounded by Stockfish facts |
 | Chess     | Stockfish (via stockfish.js), chess.js  |
-| Database  | PostgreSQL + Prisma ORM                 |
+| Database  | SQLite (embedded file), SQLAlchemy 2 async + aiosqlite |
 | Auth      | NextAuth.js                             |
 | Cache     | Redis                                   |
 
@@ -30,15 +30,20 @@ An intelligent chess analysis platform that combines Stockfish engine evaluation
 ```
 deepchess/
 ├── frontend/          # Next.js 14 App Router
-├── backend/           # Node.js + Express API
+├── backend-py/        # FastAPI + python-socketio API
+├── backend/           # Legacy Node.js + Express API
 └── docker-compose.yml
 ```
 
 ## Getting Started
 
 ```bash
-# Backend
-cd backend && npm install && npm run dev
+# Backend (FastAPI)
+cd backend-py && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+cp .env.example .env   # fill in values
+# tables are created automatically on first start (backend-py/data/deepchess.db)
+# Stockfish is needed for /api/analysis/position:  brew install stockfish  (or apt install stockfish)
+.venv/bin/uvicorn app.main:app --reload --port 4000
 
 # Frontend
 cd frontend && npm install && npm run dev
@@ -46,4 +51,4 @@ cd frontend && npm install && npm run dev
 
 ## Environment Variables
 
-See `backend/.env.example` and `frontend/.env.example`.
+See `backend-py/.env.example` and `frontend/.env.example`.

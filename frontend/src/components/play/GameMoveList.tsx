@@ -1,91 +1,110 @@
 'use client';
 
 import { useEffect, useRef, memo } from 'react';
+import { motion } from 'framer-motion';
+import { EASE_EXPO, SPRING_UI } from '@/lib/motion';
+import { MOVE_CLASS_META, type MoveClass } from '@/lib/chess';
 
 interface Props {
-  moves: string[];
+  moves: readonly string[];
+  /** Index of the highlighted ply; -1 means the starting position. */
   currentIndex?: number;
   onClickMove?: (index: number) => void;
+  /** Optional per-ply classification shown as a coloured glyph. */
+  annotations?: readonly (MoveClass | null | undefined)[];
+  /** Move number of the first ply when the game starts from a custom FEN. */
+  startMoveNumber?: number;
+  emptyText?: string;
 }
 
-function moveBadge(san: string): { label: string; color: string } | null {
-  if (san.includes('#')) return { label: '#', color: '#dc2626' };
-  if (san.includes('+')) return { label: '+', color: '#f59e0b' };
-  if (san.includes('=')) return { label: '♛', color: '#8b5cf6' };
-  if (san === 'O-O-O' || san === 'O-O') return { label: '⊞', color: '#3b82f6' };
-  if (san.includes('x')) return { label: '×', color: '#e8400c' };
+function moveMark(san: string): { label: string; className: string } | null {
+  if (san.includes('#')) return { label: '#', className: 'text-red-400' };
+  if (san.includes('+')) return { label: '+', className: 'text-amber-300' };
+  if (san.includes('=')) return { label: '=Q', className: 'text-violet-300' };
+  if (san.startsWith('O-O')) return { label: 'O', className: 'text-sky-300' };
   return null;
 }
 
-export const GameMoveList = memo(function GameMoveList({ moves, currentIndex, onClickMove }: Props) {
-  const bottomRef = useRef<HTMLDivElement>(null);
-  const activeRef = useRef<HTMLButtonElement>(null);
+interface CellProps {
+  san: string;
+  index: number;
+  active: boolean;
+  onClick?: (index: number) => void;
+  annotation?: MoveClass | null;
+}
 
-  const pairs: { n: number; w: string; wIdx: number; b?: string; bIdx?: number }[] = [];
-  for (let i = 0; i < moves.length; i += 2) {
-    pairs.push({ n: i / 2 + 1, w: moves[i], wIdx: i, b: moves[i + 1], bIdx: i + 1 });
-  }
+const MoveCell = memo(function MoveCell({ san, index, active, onClick, annotation }: CellProps) {
+  const meta = annotation && annotation !== 'good' ? MOVE_CLASS_META[annotation] : null;
+  const mark = meta ? { label: meta.symbol || '\u2022', className: meta.tone } : moveMark(san);
+  return (
+    <button
+      onClick={() => onClick?.(index)}
+      aria-current={active ? 'true' : undefined}
+      className={`relative flex flex-1 items-center gap-1.5 px-2.5 py-[7px] text-left font-mono text-[11px] transition-colors duration-400 ease-expo ${
+        active ? 'text-bone' : 'text-bone-faint hover:text-bone'
+      }`}
+    >
+      {active && (
+        <motion.span
+          layoutId="move-active"
+          className="absolute inset-0 bg-surface-hover"
+          style={{ boxShadow: 'inset 2px 0 0 rgb(var(--primary))' }}
+          transition={SPRING_UI}
+        />
+      )}
+      <span className="relative truncate">{san}</span>
+      {mark && <span className={`relative shrink-0 text-[9px] font-medium ${mark.className}`}>{mark.label}</span>}
+    </button>
+  );
+});
 
+export const GameMoveList = memo(function GameMoveList({
+  moves,
+  currentIndex,
+  onClickMove,
+  annotations,
+  startMoveNumber = 1,
+  emptyText = 'Awaiting the first move.',
+}: Props) {
+  const scrollRef = useRef<HTMLDivElement>(null);
   const latest = moves.length - 1;
+  const active = currentIndex ?? latest;
+
+  const rows: { n: number; w: string; b?: string }[] = [];
+  for (let i = 0; i < moves.length; i += 2) rows.push({ n: i / 2 + startMoveNumber, w: moves[i], b: moves[i + 1] });
 
   useEffect(() => {
-    const el = activeRef.current ?? bottomRef.current;
+    const root = scrollRef.current;
+    const el = root?.querySelector<HTMLElement>('[aria-current="true"]');
     el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }, [moves.length, currentIndex]);
-
-  function MoveCell({ san, idx, side }: { san: string; idx: number; side: 'w' | 'b' }) {
-    const isActive  = currentIndex !== undefined ? idx === currentIndex : idx === latest;
-    const badge     = moveBadge(san);
-    const isCapture = san.includes('x');
-
-    return (
-      <button
-        ref={isActive ? activeRef : undefined}
-        onClick={() => onClickMove?.(idx)}
-        className={`relative flex-1 flex items-center gap-1.5 px-2.5 py-[7px] font-mono text-[11px] text-left transition-all duration-100
-          ${isActive
-            ? 'text-zinc-50 bg-[#1c1c1c]'
-            : 'text-zinc-500 hover:bg-[#151515] hover:text-zinc-300'
-          }
-          ${isCapture && !isActive ? 'text-zinc-400' : ''}
-          ${side === 'b' ? 'border-l border-[#1a1a1a]' : ''}`}
-      >
-        {/* Active indicator bar */}
-        {isActive && (
-          <span className="absolute left-0 top-[4px] bottom-[4px] w-[2px] bg-[#e8400c]" />
-        )}
-        <span className="truncate">{san}</span>
-        {badge && (
-          <span className="text-[8px] font-bold shrink-0 opacity-80" style={{ color: badge.color }}>
-            {badge.label}
-          </span>
-        )}
-      </button>
-    );
-  }
+  }, [moves.length, active]);
 
   return (
-    <div className="flex-1 overflow-y-auto">
-      {pairs.length === 0 && (
-        <div className="px-4 py-6 flex flex-col items-center gap-2">
-          <span className="text-zinc-700 text-[10px] italic">No moves yet</span>
+    <div ref={scrollRef} className="flex-1 overflow-y-auto">
+      {rows.length === 0 && (
+        <div className="px-4 py-8">
+          <p className="display-serif text-[15px] text-bone-faint">{emptyText}</p>
         </div>
       )}
-      {pairs.map(({ n, w, wIdx, b, bIdx }) => (
-        <div key={n}
-          className="flex items-stretch border-b border-[#141414] last:border-0 group hover:bg-[#0f0f0f] transition-colors duration-75"
+      {rows.map(({ n, w, b }, r) => (
+        <motion.div
+          key={n}
+          className="flex items-stretch border-b border-ink-line/60"
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5, ease: EASE_EXPO }}
         >
-          <span className="w-7 shrink-0 flex items-center justify-center font-mono text-[9px] text-zinc-700 bg-[#0a0a0a] border-r border-[#141414]">
+          <span className="tnum flex w-7 shrink-0 items-center justify-center font-mono text-[9px] text-bone-faint/70">
             {n}
           </span>
-          <MoveCell san={w} idx={wIdx} side="w" />
-          {b !== undefined && bIdx !== undefined
-            ? <MoveCell san={b} idx={bIdx} side="b" />
-            : <div className="flex-1 border-l border-[#1a1a1a]" />
-          }
-        </div>
+          <MoveCell san={w} index={r * 2} active={active === r * 2} onClick={onClickMove} annotation={annotations?.[r * 2]} />
+          {b !== undefined ? (
+            <MoveCell san={b} index={r * 2 + 1} active={active === r * 2 + 1} onClick={onClickMove} annotation={annotations?.[r * 2 + 1]} />
+          ) : (
+            <div className="flex-1" />
+          )}
+        </motion.div>
       ))}
-      <div ref={bottomRef} />
     </div>
   );
 });
