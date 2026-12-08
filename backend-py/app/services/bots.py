@@ -134,8 +134,10 @@ async def _entry(game_id: str) -> Tuple[chess.Board, BotGame]:
     return entry
 
 
-def _finish(game: BotGame, board: chess.Board, bot_move: Optional[str]) -> dict:
+def _finish(game: BotGame, board: chess.Board, bot_move: Optional[str], elo_delta: Optional[int] = None) -> dict:
     result = {"game": game, "lastMove": _squares(board)}
+    if elo_delta is not None:
+        result["eloDelta"] = elo_delta
     if bot_move is not None:
         result["botMove"] = bot_move
     if game.status != "active":
@@ -161,8 +163,8 @@ async def make_player_move(game_id: str, user_id: str, move: str) -> dict:
 
         if board.is_game_over(claim_draw=True):
             game.status = _status(board)
-            await _persist(game)
-            return _finish(game, board, None)
+            delta = await _persist(game)
+            return _finish(game, board, None, delta)
 
         bot = get_bot_by_id(game.botId)
         bot_move = await bot_brain.choose_move(board, bot) if bot else None
@@ -173,20 +175,20 @@ async def make_player_move(game_id: str, user_id: str, move: str) -> dict:
         if board.is_game_over(claim_draw=True):
             game.status = _status(board)
 
-        await _persist(game)
-        return _finish(game, board, bot_move)
+        delta = await _persist(game)
+        return _finish(game, board, bot_move, delta)
 
 
-async def resign_game(game_id: str, user_id: str) -> BotGame:
+async def resign_game(game_id: str, user_id: str) -> Tuple[BotGame, Optional[int]]:
     async with _lock(game_id):
         _, game = await _entry(game_id)
         if game.userId != user_id:
             raise AppError("Unauthorized", 403)
         game.status = "resigned"
-        await _persist(game)
+        delta = await _persist(game)
         _active.pop(game_id, None)
     _locks.pop(game_id, None)
-    return game
+    return game, delta
 
 
 async def get_or_load_game(game_id: str) -> Optional[BotGame]:
@@ -244,7 +246,8 @@ async def get_user_bot_games(user_id: str) -> list:
     return [to_dict({c.name: getattr(r, c.name) for c in models.BotGame.__table__.columns}) for r in rows]
 
 
-async def _persist(game: BotGame) -> None:
+async def _persist(game: BotGame) -> Optional[int]:
+    """Save the game; returns the Elo change once it is over, else None."""
     is_over = game.status != "active"
     values = {
         "fen": game.fen,
@@ -267,6 +270,8 @@ async def _persist(game: BotGame) -> None:
         task = asyncio.create_task(_store_accuracy(game.id, list(game.moves), game.playerColor))
         _tasks.add(task)
         task.add_done_callback(_tasks.discard)
+        return delta
+    return None
 
 
 async def _store_accuracy(game_id: str, moves: List[str], player_color: str) -> None:

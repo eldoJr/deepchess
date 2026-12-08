@@ -1,11 +1,12 @@
 'use client';
 
+import { useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Home, Swords, Dumbbell, BrainCircuit, Wrench,
   LogIn, LogOut, Flame,
-  PanelLeftClose, PanelLeftOpen,
+  PanelLeftClose, PanelLeftOpen, Menu, X,
   // Play icons
   Bot, GraduationCap,
   // Train icons
@@ -23,7 +24,7 @@ import { useUIStore } from '@/store/uiStore';
 import { useDashboard } from '@/hooks/useDashboard';
 import { motion, AnimatePresence } from 'framer-motion';
 import { DropRight, DropSection } from './DropRight';
-import { RAIL_COLLAPSED, RAIL_EXPANDED } from './MainWrapper';
+import { useRail } from './MainWrapper';
 import { SPRING_UI, EASE_EXPO } from '@/lib/motion';
 
 // ── Flyout configs ────────────────────────────────────────────────────────────
@@ -155,7 +156,7 @@ function Streak({ streak, days }: { streak: number; days: boolean[] }) {
 
 // ── Rail tools (collapse · theme · settings) ─────────────────────────────────
 
-function RailTools({ collapsed, onToggleRail }: { collapsed: boolean; onToggleRail: () => void }) {
+function RailTools({ collapsed, canToggle, onToggleRail }: { collapsed: boolean; canToggle: boolean; onToggleRail: () => void }) {
   const { resolved, toggle } = useTheme();
   const pathname = usePathname();
   const settingsActive = pathname.startsWith('/settings');
@@ -164,22 +165,24 @@ function RailTools({ collapsed, onToggleRail }: { collapsed: boolean; onToggleRa
   const isDark = resolved === 'dark';
 
   return (
-    <div className={`grid border-t border-ink-line ${collapsed ? 'grid-cols-1' : 'grid-cols-3 divide-x divide-ink-line'}`}>
-      <button
-        type="button"
-        onClick={onToggleRail}
-        aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-        title={collapsed ? 'Expand' : 'Collapse'}
-        className={btn}
-      >
-        {collapsed ? <PanelLeftOpen size={18} strokeWidth={1.5} /> : <PanelLeftClose size={18} strokeWidth={1.5} />}
-      </button>
+    <div className={`grid border-t border-ink-line ${collapsed ? 'grid-cols-1' : canToggle ? 'grid-cols-3 divide-x divide-ink-line' : 'grid-cols-2 divide-x divide-ink-line'}`}>
+      {canToggle && (
+        <button
+          type="button"
+          onClick={onToggleRail}
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          title={collapsed ? 'Expand' : 'Collapse'}
+          className={btn}
+        >
+          {collapsed ? <PanelLeftOpen size={18} strokeWidth={1.5} /> : <PanelLeftClose size={18} strokeWidth={1.5} />}
+        </button>
+      )}
       <button
         type="button"
         onClick={toggle}
         aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
         title={isDark ? 'Light theme' : 'Dark theme'}
-        className={`${btn} overflow-hidden ${collapsed ? 'border-t border-ink-line' : ''}`}
+        className={`${btn} overflow-hidden ${collapsed && canToggle ? 'border-t border-ink-line' : ''}`}
       >
         <AnimatePresence mode="popLayout" initial={false}>
           <motion.span
@@ -211,26 +214,81 @@ function RailTools({ collapsed, onToggleRail }: { collapsed: boolean; onToggleRa
 
 export function Sidebar() {
   const { user, clearAuth } = useAuthStore();
-  const { sidebarCollapsed: collapsed, toggleSidebar } = useUIStore();
+  const { toggleSidebar, mobileNavOpen, setMobileNavOpen } = useUIStore();
+  const { drawer, collapsed, width, canToggle } = useRail();
+  const pathname = usePathname();
   const { data } = useDashboard();
   const router = useRouter();
   const streak = data?.stats.streakCurrent ?? 0;
   const activeDays: boolean[] = data?.stats.streakDays ?? Array(7).fill(false);
-  const width = collapsed ? RAIL_COLLAPSED : RAIL_EXPANDED;
+
+  const open = drawer && mobileNavOpen;
 
   function logout() {
     clearAuth();
     router.push('/login');
   }
 
+  // The drawer closes on navigation, on Escape, and when the screen grows past phone size.
+  useEffect(() => {
+    setMobileNavOpen(false);
+  }, [pathname, drawer, setMobileNavOpen]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileNavOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open, setMobileNavOpen]);
+
   return (
+    <>
+      {drawer && (
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen(true)}
+          aria-label="Open navigation"
+          aria-expanded={open}
+          className="fixed left-3 top-3 z-30 flex h-11 w-11 items-center justify-center border border-ink-line bg-ink text-bone-dim transition-colors duration-400 ease-expo hover:border-ink-line-strong hover:text-bone"
+        >
+          <Menu size={20} strokeWidth={1.5} />
+        </button>
+      )}
+      {drawer && (
+        <motion.div
+          aria-hidden
+          className="fixed inset-0 z-[35] bg-ink-sunken/70 backdrop-blur-[2px]"
+          initial={false}
+          animate={{ opacity: open ? 1 : 0, pointerEvents: open ? 'auto' : 'none' }}
+          transition={{ duration: 0.3 }}
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
     <motion.aside
       aria-label="Primary"
-      className="fixed left-0 top-0 z-40 flex h-full flex-col border-r border-ink-line bg-ink"
+      className="fixed left-0 top-0 z-40 flex h-dvh flex-col border-r border-ink-line bg-ink"
       initial={false}
-      animate={{ width }}
+      animate={
+        drawer
+          ? open
+            ? { width, x: 0, visibility: 'visible' }
+            : { width, x: -width, transitionEnd: { visibility: 'hidden' } }
+          : { width, x: 0, visibility: 'visible' }
+      }
       transition={SPRING_UI}
     >
+      {drawer && (
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen(false)}
+          aria-label="Close navigation"
+          className="absolute right-3 top-3 z-10 flex h-9 w-9 items-center justify-center text-bone-faint transition-colors duration-400 ease-expo hover:text-bone"
+        >
+          <X size={18} strokeWidth={1.5} />
+        </button>
+      )}
       <Link
         href="/"
         aria-label="DeepChess home"
@@ -261,16 +319,16 @@ export function Sidebar() {
 
       <nav className="flex-1 overflow-y-auto py-1.5">
         {!collapsed && <span className="eyebrow block px-6 pb-2 pt-3">Menu</span>}
-        <DropRight railWidth={width} collapsed={collapsed} triggerIcon={Swords} triggerLabel="Play" triggerHref="/play" panelTitle="Play" sections={PLAY_SECTIONS} />
-        <DropRight railWidth={width} collapsed={collapsed} triggerIcon={Dumbbell} triggerLabel="Train" triggerHref="/train" panelTitle="Training" sections={TRAIN_SECTIONS} />
-        <DropRight railWidth={width} collapsed={collapsed} triggerIcon={BrainCircuit} triggerLabel="Supercoach" triggerHref="/supercoach" panelTitle="Supercoach" sections={SUPERCOACH_SECTIONS} />
-        <DropRight railWidth={width} collapsed={collapsed} triggerIcon={Wrench} triggerLabel="Tools" triggerHref="/tools" panelTitle="Tools" sections={TOOLS_SECTIONS} />
+        <DropRight railWidth={width} overlay={drawer} collapsed={collapsed} triggerIcon={Swords} triggerLabel="Play" triggerHref="/play" panelTitle="Play" sections={PLAY_SECTIONS} />
+        <DropRight railWidth={width} overlay={drawer} collapsed={collapsed} triggerIcon={Dumbbell} triggerLabel="Train" triggerHref="/train" panelTitle="Training" sections={TRAIN_SECTIONS} />
+        <DropRight railWidth={width} overlay={drawer} collapsed={collapsed} triggerIcon={BrainCircuit} triggerLabel="Supercoach" triggerHref="/supercoach" panelTitle="Supercoach" sections={SUPERCOACH_SECTIONS} />
+        <DropRight railWidth={width} overlay={drawer} collapsed={collapsed} triggerIcon={Wrench} triggerLabel="Tools" triggerHref="/tools" panelTitle="Tools" sections={TOOLS_SECTIONS} />
       </nav>
 
       <div className="shrink-0">
         {!collapsed && <Streak streak={streak} days={activeDays} />}
 
-        <RailTools collapsed={collapsed} onToggleRail={toggleSidebar} />
+        <RailTools collapsed={collapsed} canToggle={canToggle} onToggleRail={toggleSidebar} />
         <div className="border-t border-ink-line">
           {user ? (
             <button
@@ -305,5 +363,6 @@ export function Sidebar() {
         </div>
       </div>
     </motion.aside>
+    </>
   );
 }

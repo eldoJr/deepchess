@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, type ReactNode } from 'react';
+import { Children, useEffect, type CSSProperties, type ReactNode } from 'react';
 import { animate, motion, useMotionValue, useTransform } from 'framer-motion';
 import { EASE_EXPO } from '@/lib/motion';
 import { Skeleton } from './Skeleton';
@@ -44,7 +44,12 @@ interface StatProps {
 }
 
 const TONES = { default: 'text-bone', good: 'text-good', bad: 'text-bad', primary: 'text-primary' } as const;
-const SIZES = { xl: 'text-[56px]', lg: 'text-[44px]', md: 'text-[30px]' } as const;
+// Numbers scale with their own cell (cqi) between a floor and the original size.
+const SIZES = {
+  xl: 'text-[length:clamp(34px,17cqi,56px)]',
+  lg: 'text-[length:clamp(30px,15cqi,44px)]',
+  md: 'text-[length:clamp(24px,12cqi,30px)]',
+} as const;
 
 export function Stat({ label, value, unit, signed, suffix, decimals, loading, hint, tone = 'default', size = 'lg' }: StatProps) {
   return (
@@ -65,13 +70,14 @@ export function Stat({ label, value, unit, signed, suffix, decimals, loading, hi
   );
 }
 
-/** Row of stats divided by hairlines, framed top and bottom. */
+/** Row of stats divided by hairlines. Columns adapt to the strip's own width (2 narrow, up to 4 wide). */
 export function StatStrip({ children, className = '' }: { children: ReactNode; className?: string }) {
+  const cols = Math.min(4, Math.max(2, Children.toArray(children).length));
   return (
-    <div
-      className={`grid grid-cols-2 border-y border-ink-line py-6 sm:auto-cols-fr sm:grid-cols-4 sm:grid-flow-col sm:py-7 [&>*]:px-4 [&>*]:py-3 sm:[&>*]:py-0 sm:[&>*]:pl-0 sm:[&>*]:pr-4 [&>*:nth-child(2)]:border-l [&>*:nth-child(2)]:border-ink-line [&>*:nth-child(3)]:border-t [&>*:nth-child(3)]:border-ink-line sm:[&>*:nth-child(3)]:border-t-0 [&>*:nth-child(4)]:border-t [&>*:nth-child(4)]:border-ink-line sm:[&>*:nth-child(4)]:border-t-0 sm:[&>*+*]:border-l sm:[&>*+*]:border-ink-line sm:[&>*+*]:pl-6 ${className}`}
-    >
-      {children}
+    <div className={`stat-strip ${className}`}>
+      <div className="stat-strip__grid" style={{ '--cols': cols } as CSSProperties}>
+        {children}
+      </div>
     </div>
   );
 }

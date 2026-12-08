@@ -131,6 +131,12 @@
   ::-webkit-scrollbar-thumb:hover {
     background: rgb(var(--bone-faint));
   }
+
+  /* A bare `grid` has one auto-sized column that can outgrow its container (and the screen).
+     Utilities such as grid-cols-* and xl:grid-cols-[...] still override this. */
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @layer components {
@@ -176,6 +182,144 @@
   }
   .btn-primary:hover:not(:disabled) {
     @apply border-primary-hover bg-primary-hover text-primary-ink;
+  }
+
+  /* ── Stat strip: columns follow the strip's own width, not the viewport ───── */
+  .stat-strip {
+    container: stat-strip / inline-size;
+    padding-block: 28px;
+    border-block: 1px solid rgb(var(--ink-line));
+  }
+  .stat-strip__grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 48px;
+    row-gap: 40px;
+    overflow: clip; /* hides the divider lines that sit outside the outer edges (and keeps them out of page overflow) */
+  }
+  .stat-strip__grid > * {
+    position: relative;
+    min-width: 0;
+    container-type: inline-size; /* lets the number scale with its own cell (cqi units) */
+  }
+  .stat-strip__grid > *::before,
+  .stat-strip__grid > *::after {
+    content: '';
+    position: absolute;
+    background: rgb(var(--ink-line));
+    pointer-events: none;
+  }
+  .stat-strip__grid > *::before {
+    inset-block: 0;
+    inset-inline-start: -24px;
+    inline-size: 1px;
+  }
+  .stat-strip__grid > *::after {
+    inset-block-start: -20px;
+    inset-inline: -24px;
+    block-size: 1px;
+  }
+  @container stat-strip (min-width: 560px) {
+    .stat-strip__grid {
+      grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
+      row-gap: 0;
+    }
+    .stat-strip__grid > *::after {
+      display: none;
+    }
+  }
+
+  /* ── Game result card: sized by the board it sits on, not the screen ──────── */
+  .result-overlay {
+    container: result / size;
+  }
+  @container result (max-height: 470px) {
+    .result-figures {
+      display: none;
+    }
+  }
+  @container result (max-width: 320px) {
+    .result-overlay section header {
+      padding-inline: 1rem;
+    }
+  }
+
+  /* ── Analysis board: stacked when narrow, board + panel filling the viewport when wide.
+     The breakpoint is the width of the page content (sidebar excluded), not the screen. ── */
+  .analysis-shell {
+    container: analysis / inline-size;
+  }
+  .analysis-layout {
+    display: grid;
+    gap: 2.5rem;
+  }
+  .analysis-board-col {
+    min-width: 0;
+  }
+  .analysis-board-area {
+    inline-size: 100%;
+    /* Stacked layout: keep the whole board on screen even on short, wide windows. */
+    max-inline-size: min(986px, max(420px, calc(100dvh - 14rem)));
+    aspect-ratio: 1 / 1;
+  }
+  .analysis-panel {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 2rem;
+  }
+  .analysis-moves {
+    display: flex;
+    flex-direction: column;
+  }
+  .analysis-moves__list {
+    display: flex;
+    flex-direction: column;
+    block-size: clamp(200px, 40dvh, 360px);
+  }
+  .analysis-chat {
+    block-size: min(620px, 70dvh);
+  }
+  @container analysis (min-width: 880px) {
+    .analysis-layout {
+      /* The board column never needs to be wider than the board (height-bound), so board + panel stay together. */
+      grid-template-columns: minmax(0, calc(var(--fill-h, 9999px) + 26px)) minmax(300px, 380px);
+      justify-content: center;
+      column-gap: 3rem;
+      block-size: var(--fill-h, auto);
+    }
+    .analysis-board-col {
+      display: flex;
+      min-block-size: 0;
+      flex-direction: column;
+    }
+    .analysis-board-area {
+      flex: 1 1 0;
+      min-block-size: 0;
+      aspect-ratio: auto;
+      max-inline-size: none;
+    }
+    .analysis-panel {
+      min-block-size: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-gutter: stable;
+      padding-inline-end: 4px;
+    }
+    .analysis-moves {
+      flex: 1 1 auto;
+      min-block-size: 260px;
+    }
+    .analysis-moves__list {
+      flex: 1 1 0;
+      min-block-size: 0;
+      block-size: auto;
+    }
+    .analysis-chat {
+      flex: 1 1 0;
+      min-block-size: 360px;
+      block-size: auto;
+    }
   }
 }
 

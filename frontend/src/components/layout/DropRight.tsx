@@ -29,6 +29,8 @@ interface Props {
   sections: DropSection[];
   /** Left offset (px) of the flyout, i.e. the current rail width. */
   railWidth: number;
+  /** Phone: the flyout covers the drawer instead of sitting beside the rail. */
+  overlay?: boolean;
 }
 
 const PANEL_WIDTH = 360;
@@ -41,6 +43,7 @@ export function DropRight({
   panelTitle,
   sections,
   railWidth,
+  overlay = false,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [top, setTop] = useState(0);
@@ -113,8 +116,14 @@ export function DropRight({
         {open && (
           <motion.div
             role="menu"
-            className="fixed z-[60] overflow-hidden border border-ink-line-strong bg-ink-raised shadow-[0_24px_60px_-12px_rgba(0,0,0,0.7)]"
-            style={{ left: railWidth + 8, top, width: PANEL_WIDTH, transformOrigin: 'left top' }}
+            className="fixed z-[60] border border-ink-line-strong bg-ink-raised shadow-[0_24px_60px_-12px_rgba(0,0,0,0.7)]"
+            style={{
+              ...(overlay ? { left: 8, right: 8 } : { left: railWidth + 8, width: PANEL_WIDTH }),
+              top,
+              maxHeight: 'calc(100dvh - 16px)',
+              overflowY: 'auto',
+              transformOrigin: 'left top',
+            }}
             initial={{ opacity: 0, x: -8, scale: 0.98 }}
             animate={{ opacity: 1, x: 0, scale: 1 }}
             exit={{ opacity: 0, x: -4, scale: 0.99, transition: { duration: 0.16, ease: EASE_EXPO } }}

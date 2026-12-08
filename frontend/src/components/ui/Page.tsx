@@ -16,7 +16,7 @@ interface PageProps {
 
 /** Standard page container: generous gutters, centred, bottom breathing room. */
 export function Page({ children, width = 'default', className = '' }: PageProps) {
-  return <div className={`mx-auto w-full ${WIDTHS[width]} px-12 pb-28 pt-10 ${className}`}>{children}</div>;
+  return <div className={`mx-auto w-full ${WIDTHS[width]} px-4 pb-20 pt-16 sm:px-8 sm:pb-28 sm:pt-10 lg:px-12 ${className}`}>{children}</div>;
 }
 
 interface PageHeaderProps {
@@ -29,12 +29,14 @@ interface PageHeaderProps {
   /** Right-aligned slot for actions or a stat strip. */
   aside?: ReactNode;
   size?: 'lg' | 'md';
+  /** Tighter spacing below the header, for pages whose content should stay on screen (boards). */
+  compact?: boolean;
 }
 
 /** Editorial page header: eyebrow, tight display title with a serif accent, short lede. */
-export function PageHeader({ eyebrow, title, accent, description, aside, size = 'lg' }: PageHeaderProps) {
+export function PageHeader({ eyebrow, title, accent, description, aside, size = 'lg', compact = false }: PageHeaderProps) {
   return (
-    <header className="mb-14 flex flex-wrap items-end justify-between gap-x-12 gap-y-8">
+    <header className={`flex flex-wrap items-end justify-between gap-x-12 gap-y-6 ${compact ? 'mb-6 sm:mb-8' : 'mb-10 sm:mb-14'}`}>
       <div className="min-w-0">
         <Reveal index={0}>
           <span className="eyebrow">{eyebrow}</span>

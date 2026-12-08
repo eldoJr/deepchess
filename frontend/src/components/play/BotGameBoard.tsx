@@ -7,6 +7,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { io, Socket } from 'socket.io-client';
 import { Flag, RotateCcw, ChevronLeft, Volume2, VolumeX, Clock } from 'lucide-react';
 import { Board } from '@/components/board/Board';
+import { GameResultCard, ResultPill, type EndReason, type ResultKind } from './GameResultCard';
 import { GameMoveList } from './GameMoveList';
 import { apiClient } from '@/lib/api/client';
 import { useAuthStore } from '@/store/authStore';
@@ -142,51 +143,6 @@ function PlayerRow({
   );
 }
 
-// ─── Game over ────────────────────────────────────────────────────────────────
-
-function GameOverOverlay({ phase, timeoutNote, onPlayAgain, onAnalyze }: {
-  phase: GamePhase; timeoutNote: string | null; onPlayAgain: () => void; onAnalyze: () => void;
-}) {
-  const titles: Partial<Record<GamePhase, { title: string; sub: string }>> = {
-    checkmate: { title: 'Checkmate', sub: 'The king has fallen.' },
-    draw:      { title: 'Draw', sub: 'Neither side could prevail.' },
-    stalemate: { title: 'Stalemate', sub: 'No legal moves remain.' },
-    resigned:  { title: 'Resigned', sub: 'Every loss is a lesson.' },
-    timeout:   { title: 'Time out', sub: timeoutNote ?? 'The clock ran out.' },
-  };
-  const info = titles[phase];
-  return (
-    <AnimatePresence>
-      {info && (
-        <motion.div
-          className="absolute inset-0 z-50 flex items-center justify-center bg-ink/80 backdrop-blur-[2px]"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.6, ease: EASE_EXPO, delay: 0.5 }}
-        >
-          <motion.div
-            className="surface flex w-[248px] flex-col"
-            initial={{ opacity: 0, y: 14, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.8, ease: EASE_EXPO, delay: 0.65 }}
-          >
-            <div className="border-b border-ink-line px-5 pb-4 pt-5">
-              <span className="eyebrow">Game over</span>
-              <h2 className="display mt-3 text-[34px] text-bone">{info.title}</h2>
-              <p className="display-serif mt-1 text-[15px] text-bone-dim">{info.sub}</p>
-            </div>
-            <div className="flex flex-col gap-1.5 p-3">
-              <button onClick={onPlayAgain} className="btn btn-primary h-9">Play again</button>
-              <button onClick={onAnalyze} className="btn h-9">Analyze game</button>
-            </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
-}
-
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export function BotGameBoard({ gameId, initialTc = null }: { gameId: string; initialTc?: string | null }) {
@@ -218,6 +174,9 @@ export function BotGameBoard({ gameId, initialTc = null }: { gameId: string; ini
   } | null>(null);
 
   const [flagged, setFlagged] = useState<ClockSide | null>(null);
+  const [eloDelta, setEloDelta] = useState<number | null>(null);
+  const [resultOpen, setResultOpen] = useState(true);
+  const [rematching, setRematching] = useState(false);
   const onTimeout = useCallback((side: ClockSide) => {
     setFlagged(side);
     setBoard((b) => ({ ...b, phase: 'timeout', status: 'resigned' }));
@@ -253,6 +212,38 @@ export function BotGameBoard({ gameId, initialTc = null }: { gameId: string; ini
   playerColorRef.current = playerColor;
   const isOver = ['checkmate', 'draw', 'stalemate', 'resigned', 'timeout'].includes(board.phase);
 
+  /** Who won and why, from the player's point of view. Null while the game is running. */
+  const finish = useMemo<{ result: ResultKind; reason: EndReason } | null>(() => {
+    if (!isOver) return null;
+    const youTurn = (chess.turn() === 'w') === (playerColor === 'white');
+    switch (board.phase) {
+      case 'checkmate':
+        return { result: youTurn ? 'loss' : 'win', reason: 'checkmate' };
+      case 'resigned':
+        return { result: 'loss', reason: 'resigned' };
+      case 'timeout':
+        return { result: flagged === playerColor ? 'loss' : 'win', reason: 'timeout' };
+      case 'stalemate':
+        return { result: 'draw', reason: 'stalemate' };
+      default:
+        return { result: 'draw', reason: 'draw' };
+    }
+  }, [isOver, board.phase, chess, playerColor, flagged]);
+  // Same opponent and clock, colours swapped (as on chess.com).
+  const rematch = useCallback(async () => {
+    if (!bot || rematching) return;
+    setRematching(true);
+    try {
+      const next = await apiClient.post<{ id: string }>('/bots/games', {
+        botId: bot.id,
+        playerColor: playerColor === 'white' ? 'black' : 'white',
+      });
+      router.push(`/play/${next.id}?tc=${encodeURIComponent(tc.id)}`);
+    } catch {
+      setRematching(false);
+      router.push('/play');
+    }
+  }, [bot, rematching, playerColor, tc.id, router]);
   // ── Turn Machine ────────────────────────────────────────────────────────────
 
   const onExecuteAiMove = useCallback((_move: string) => {
@@ -338,7 +329,11 @@ export function BotGameBoard({ gameId, initialTc = null }: { gameId: string; ini
       }
     });
 
-    socket.on('bot:gameover', () => { clock.stop(); turnMachine.reset(); });
+    socket.on('bot:gameover', (d: { eloDelta?: number | null }) => {
+      clock.stop();
+      turnMachine.reset();
+      setEloDelta(typeof d?.eloDelta === 'number' ? d.eloDelta : null);
+    });
     socket.on('bot:error', (data: { message: string }) => {
       setError(data.message);
       setBoard((b) => ({ ...b, phase: b.status === 'active' ? 'playing' : b.phase }));
@@ -528,12 +523,24 @@ export function BotGameBoard({ gameId, initialTc = null }: { gameId: string; ini
                 />
               )}
             </AnimatePresence>
-            <GameOverOverlay
-              phase={board.phase}
-              timeoutNote={flagged === null ? null : flagged === playerColor ? 'You ran out of time.' : `${bot?.name ?? 'The bot'} ran out of time. You win.`}
-              onPlayAgain={() => router.push('/play')}
-              onAnalyze={() => router.push('/analysis')}
-            />
+            {isOver && bot && finish && (
+              resultOpen ? (
+                <GameResultCard
+                  result={finish.result}
+                  reason={finish.reason}
+                  you={{ name: user?.username ?? 'You', color: playerColor }}
+                  opponent={{ name: bot.name, color: playerColor === 'white' ? 'black' : 'white', rating: bot.rating, accent: bot.color }}
+                  moves={Math.ceil(board.moves.length / 2)}
+                  eloDelta={eloDelta}
+                  onReview={board.moves.length >= 2 ? () => router.push(`/analysis?game=bot_${gameId}`) : undefined}
+                  onRematch={() => void rematch()}
+                  onNewGame={() => router.push('/play')}
+                  onClose={() => setResultOpen(false)}
+                />
+              ) : (
+                <ResultPill result={finish.result} reason={finish.reason} opponent={bot.name} onOpen={() => setResultOpen(true)} />
+              )
+            )}
           </div>
           <div className="mt-1">
             <PlayerRow

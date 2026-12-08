@@ -54,4 +54,5 @@ async def make_move(game_id: str, body: MoveBody, user: dict = Depends(authentic
 
 @router.post("/games/{game_id}/resign")
 async def resign(game_id: str, user: dict = Depends(authenticate)):
-    return await bot_service.resign_game(game_id, user["id"])
+    game, _ = await bot_service.resign_game(game_id, user["id"])
+    return game

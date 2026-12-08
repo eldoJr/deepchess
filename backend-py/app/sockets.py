@@ -81,7 +81,11 @@ async def bot_move(sid, data):
             room=f"bot:{game_id}",
         )
         if game.status != "active":
-            await sio.emit("bot:gameover", {"status": game.status, "pgn": game.pgn}, room=f"bot:{game_id}")
+            await sio.emit(
+                "bot:gameover",
+                {"status": game.status, "pgn": game.pgn, "eloDelta": result.get("eloDelta")},
+                room=f"bot:{game_id}",
+            )
     except Exception as exc:
         await sio.emit("bot:error", _error(exc), to=sid)
 
@@ -89,7 +93,11 @@ async def bot_move(sid, data):
 @sio.on("bot:resign")
 async def bot_resign(sid, data):
     try:
-        game = await bot_service.resign_game(data["gameId"], data["userId"])
-        await sio.emit("bot:gameover", {"status": "resigned", "pgn": game.pgn}, room=f"bot:{data['gameId']}")
+        game, delta = await bot_service.resign_game(data["gameId"], data["userId"])
+        await sio.emit(
+            "bot:gameover",
+            {"status": "resigned", "pgn": game.pgn, "eloDelta": delta},
+            room=f"bot:{data['gameId']}",
+        )
     except Exception as exc:
         await sio.emit("bot:error", _error(exc), to=sid)
