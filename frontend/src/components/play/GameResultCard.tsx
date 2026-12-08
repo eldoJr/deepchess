@@ -76,7 +76,7 @@ function Player({ side, winner, align }: { side: ResultSide; winner: boolean; al
   return (
     <div className={`flex min-w-0 flex-col gap-2.5 ${align === 'end' ? 'items-end text-right' : 'items-start text-left'}`}>
       <span
-        className="relative flex h-14 w-14 items-center justify-center border bg-surface-raised font-mono text-[20px] font-medium uppercase text-bone"
+        className="result-avatar relative flex h-14 w-14 items-center justify-center border bg-surface-raised font-mono text-[20px] font-medium uppercase text-bone"
         style={{ borderColor: side.accent ?? 'rgb(var(--ink-line-strong))' }}
         aria-hidden
       >
@@ -175,7 +175,7 @@ export function GameResultCard({
           <X size={17} strokeWidth={1.5} />
         </button>
 
-        <header className="px-6 pb-5 pt-5" role="status">
+        <header className="result-head px-6 pb-5 pt-5" role="status">
           <span className="eyebrow">Game over</span>
           <motion.h2 id="result-title" className={`display mt-3 text-[clamp(34px,11cqi,48px)] ${tone.text}`} {...step(0)}>
             {TITLE[result]}
@@ -185,7 +185,7 @@ export function GameResultCard({
           </motion.p>
         </header>
 
-        <motion.div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-y border-ink-line px-6 py-5" {...step(2)}>
+        <motion.div className="result-players grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-y border-ink-line px-6 py-5" {...step(2)}>
           <Player side={you} winner={result === 'win'} align="start" />
           <div className="flex flex-col items-center gap-1" aria-label={`Score ${youScore} to ${oppScore}`}>
             <span className="display tnum flex items-baseline gap-2 text-[30px] text-bone">
@@ -206,7 +206,7 @@ export function GameResultCard({
           ))}
         </motion.div>
 
-        <motion.div className="flex flex-col gap-2 p-5" {...step(4)}>
+        <motion.div className="result-actions flex flex-col gap-2 p-5" {...step(4)}>
           {onReview && (
             <Button ref={primaryRef} variant="primary" size="lg" icon={<ScanSearch size={16} strokeWidth={1.75} />} onClick={onReview}>
               Game review

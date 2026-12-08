@@ -31,7 +31,7 @@ import {
 import { COACH_LEVELS, type GameSetup } from './config';
 import { CoachCard, StrictAlert } from './CoachCard';
 import { PlayerRow, StatusLine, type StatusKind } from './CoachParts';
-import { GameOverPanel, type GameOutcome } from './GameOverPanel';
+import { GameResultCard, ResultPill, type ResultKind } from '@/components/play/GameResultCard';
 import { isFlagged, isTerminal, reviewMove, summarize, type MoveReview, type PlyEntry } from './review';
 
 const ANALYSIS = { depth: 13, movetime: 1800, skill: 20 } as const;
@@ -109,6 +109,11 @@ export function CoachGame({ setup, onRematch, onNewGame }: CoachGameProps) {
   const [history, setHistory] = useState<PlyEntry[]>([]);
   const [reviews, setReviews] = useState<Record<number, MoveReview>>({});
   const [end, setEnd] = useState<GameEnd | null>(null);
+  const [resultOpen, setResultOpen] = useState(true);
+  // A new game must open its summary again, even if the last one was dismissed.
+  useEffect(() => {
+    if (!end) setResultOpen(true);
+  }, [end]);
   const [alert, setAlert] = useState<MoveReview | null>(null);
   const [hold, setHold] = useState(false);
   const [thinking, setThinking] = useState(false);
@@ -389,12 +394,8 @@ export function CoachGame({ setup, onRematch, onNewGame }: CoachGameProps) {
   const annotations = useMemo(() => history.map((_, i) => reviews[i]?.cls ?? null), [history, reviews]);
   const summary = useMemo(() => summarize(history.map((_, i) => reviews[i])), [history, reviews]);
 
-  const outcome: GameOutcome | null = end
-    ? {
-        title: END_TITLE[end.reason],
-        sub: end.winner === null ? 'Honours even.' : end.winner === playerColor ? 'You won this one.' : `${bot.name} takes it.`,
-      }
-    : null;
+  const outcome: { title: string } | null = end ? { title: END_TITLE[end.reason] } : null;
+  const result: ResultKind | null = end ? (end.winner === null ? 'draw' : end.winner === playerColor ? 'win' : 'loss') : null;
 
   const arrows = useMemo<Arrow[]>(() => {
     if (!hint || hint.fen !== displayFen || !live) return [];
@@ -513,14 +514,32 @@ export function CoachGame({ setup, onRematch, onNewGame }: CoachGameProps) {
                 feedback={live ? feedback : null}
                 promotionPicker
               />
-              {outcome && (
-                <GameOverPanel
-                  outcome={outcome}
-                  summary={summary}
-                  onReview={reviewInAnalysis}
-                  onRematch={onRematch}
-                  onNewGame={onNewGame}
-                />
+              {end && result && (
+                resultOpen ? (
+                  <GameResultCard
+                    result={result}
+                    reason={end.reason}
+                    you={{ name: user?.username ?? 'You', color: playerColor }}
+                    opponent={{ name: bot.name, color: opposite(playerColor), rating: bot.rating, accent: bot.color }}
+                    moves={Math.ceil(history.length / 2)}
+                    accuracy={summary.moves > 0 ? summary.accuracy : null}
+                    extras={
+                      summary.moves > 0
+                        ? [
+                            { label: 'Best streak', value: String(summary.bestStreak) },
+                            { label: 'Mistakes', value: String(summary.mistakes), tone: summary.mistakes > 0 ? 'bad' : 'default' },
+                            { label: 'Blunders', value: String(summary.blunders), tone: summary.blunders > 0 ? 'bad' : 'default' },
+                          ]
+                        : []
+                    }
+                    onReview={reviewInAnalysis}
+                    onRematch={onRematch}
+                    onNewGame={onNewGame}
+                    onClose={() => setResultOpen(false)}
+                  />
+                ) : (
+                  <ResultPill result={result} reason={end.reason} opponent={bot.name} onOpen={() => setResultOpen(true)} />
+                )
               )}
             </div>
             <div className="mt-1">{rowFor(orientation)}</div>

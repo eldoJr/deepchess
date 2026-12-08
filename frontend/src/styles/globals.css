@@ -233,16 +233,6 @@
   .result-overlay {
     container: result / size;
   }
-  @container result (max-height: 470px) {
-    .result-figures {
-      display: none;
-    }
-  }
-  @container result (max-width: 320px) {
-    .result-overlay section header {
-      padding-inline: 1rem;
-    }
-  }
 
   /* ── Analysis board: stacked when narrow, board + panel filling the viewport when wide.
      The breakpoint is the width of the page content (sidebar excluded), not the screen. ── */
@@ -425,4 +415,33 @@
 }
 .range-hairline:active::-webkit-slider-thumb {
   transform: scale(1.25);
+}
+
+@layer utilities {
+  /* Short boards: drop the secondary figures and tighten the card so it never needs to scroll. */
+  @container result (max-height: 500px) {
+    .result-figures {
+      display: none;
+    }
+    .result-avatar {
+      width: 2.5rem;
+      height: 2.5rem;
+      font-size: 16px;
+    }
+    .result-players {
+      padding-block: 0.75rem;
+    }
+    .result-head {
+      padding-bottom: 0.75rem;
+    }
+    .result-actions {
+      padding: 0.75rem;
+    }
+  }
+  @container result (max-width: 340px) {
+    .result-head,
+    .result-players {
+      padding-inline: 1rem;
+    }
+  }
 }
