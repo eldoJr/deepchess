@@ -226,9 +226,15 @@ function AnalysisView() {
             <>
               <section aria-label="Engine">
                 <div className="mb-3 flex items-baseline justify-between">
-                  <span className="eyebrow">Stockfish 16</span>
+                  <span className="eyebrow" title="Runs locally in your browser via WebAssembly. No positions leave your device.">
+                    {engine?.info
+                      ? `${engine.info.name} · NNUE${engine.info.flavor === 'lite' ? ' lite' : ''} · ${engine.info.threads} thread${engine.info.threads > 1 ? 's' : ''}`
+                      : 'Stockfish 17.1 · loading'}
+                  </span>
                   <span className="tnum font-mono text-[12px] text-bone-faint">
-                    {liveOn && live.depth > 0 ? `depth ${live.depth}/${depth}` : ''}
+                    {liveOn && live.depth > 0
+                      ? `depth ${live.depth}/${depth}${live.lines[0]?.nps ? ` · ${(live.lines[0].nps / 1000).toFixed(0)}k n/s` : ''}`
+                      : ''}
                   </span>
                 </div>
                 <EngineLines

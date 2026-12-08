@@ -98,8 +98,8 @@ export interface BoardProps {
   feedback?: BoardFeedback | null;
   /** Ask which piece to promote to instead of auto-queening. Default true. */
   promotionPicker?: boolean;
-  /** Board-wide flash on wrong input. Change `key` to retrigger. */
-  shakeKey?: string | number;
+  /** Brief red frame on wrong input. Change the value to retrigger. */
+  errorKey?: string | number;
 }
 
 interface LegalMove {
@@ -230,7 +230,7 @@ export function Board({
   marks = [],
   feedback = null,
   promotionPicker = true,
-  shakeKey,
+  errorKey,
 }: BoardProps) {
   const BOARD = boardSizeProp ?? 480;
   const SQ = BOARD / 8;
@@ -289,7 +289,7 @@ export function Board({
   const arrowOrigin = useRef<Square | null>(null);
   const arrowColor = useRef(DRAW_COLORS.none);
   const arrowDragged = useRef(false);
-  const shake = useMotionValue(0);
+  const errorGlow = useMotionValue(0);
 
   const canInteract = isInteractive && side !== 'none' && Boolean(onMove);
 
@@ -311,24 +311,17 @@ export function Board({
     }
   }, [canInteract]);
 
-  // Capture impact: the board takes a tiny hit.
+  // Wrong input: the frame briefly glows red. The board itself never moves.
+  const firstError = useRef(true);
   useEffect(() => {
-    if (reduced || track.epoch === 0 || !track.impact?.capture) return;
-    const c = animate(shake, [0, -1.2, 0.8, 0], { duration: 0.3, delay: 0.1, ease: EASE_EXPO });
-    return () => c.stop();
-  }, [track.epoch, track.impact, reduced, shake]);
-
-  // Wrong-input shake.
-  const firstShake = useRef(true);
-  useEffect(() => {
-    if (firstShake.current) {
-      firstShake.current = false;
+    if (firstError.current) {
+      firstError.current = false;
       return;
     }
-    if (reduced || shakeKey === undefined) return;
-    const c = animate(shake, [0, -7, 6, -4, 2, 0], { duration: 0.45, ease: EASE_EXPO });
+    if (errorKey === undefined) return;
+    const c = animate(errorGlow, [0, 1, 0], { duration: reduced ? 0.01 : 0.7, times: [0, 0.18, 1], ease: EASE_EXPO });
     return () => c.stop();
-  }, [shakeKey, reduced, shake]);
+  }, [errorKey, reduced, errorGlow]);
 
   // ── Legal moves ─────────────────────────────────────────────────────────────
   const legalMoves = useMemo<LegalMove[]>(
@@ -662,7 +655,6 @@ export function Board({
         style={{
           width: BOARD,
           height: BOARD,
-          x: shake,
           boxShadow: '0 0 0 1px rgb(var(--ink-line-strong)), 0 40px 90px -40px rgb(var(--shadow-strong))',
         }}
       >
@@ -848,7 +840,7 @@ export function Board({
                 border: `${track.impact.capture ? 2 : 1}px solid rgb(${EMBER} / 0.9)`,
               }}
               initial={{ scale: 0.35, opacity: 0 }}
-              animate={{ scale: track.impact.capture ? 1.9 : 1.35, opacity: [0, 0.85, 0] }}
+              animate={{ scale: track.impact.capture ? 1.5 : 1.3, opacity: [0, 0.7, 0] }}
               transition={{ duration: track.impact.capture ? 0.7 : 0.55, ease: EASE_EXPO, delay: 0.14 }}
             />
           )}
@@ -908,6 +900,15 @@ export function Board({
             )}
           </AnimatePresence>
         </div>
+        <motion.span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            zIndex: 35,
+            opacity: errorGlow,
+            boxShadow: 'inset 0 0 0 2px rgb(var(--bad)), inset 0 0 28px rgb(var(--bad) / 0.28)',
+          }}
+        />
         <span className="sr-only" role="status" aria-live="polite">
           {lastMove ? `Last move ${lastMove[0]} to ${lastMove[1]}` : ''}
         </span>

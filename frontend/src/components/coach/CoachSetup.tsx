@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { Button, Page, PageHeader, Reveal, Section, Segmented, Tag, type SegmentedOption } from '@/components/ui';
 import { BOTS, BOT_BY_ID, ratingLabel } from '@/lib/bots';
-import { TIME_CONTROLS } from '@/hooks/useGameClock';
+import { TIME_CONTROLS, UNLIMITED, timeControlById } from '@/hooks/useGameClock';
 import type { Color } from '@/lib/chess';
 import { COACH_LEVELS, type GameSetup } from './config';
 import type { CoachLevel } from './review';
@@ -16,20 +16,20 @@ const COLOR_OPTIONS: SegmentedOption<ColorChoice>[] = [
   { value: 'black', label: 'Black' },
   { value: 'random', label: 'Random' },
 ];
-const TC_OPTIONS: SegmentedOption<string>[] = TIME_CONTROLS.map((t) => ({ value: t.label, label: t.label }));
+const TC_OPTIONS: SegmentedOption<string>[] = TIME_CONTROLS.map((t) => ({ value: t.id, label: t.label }));
 const LEVEL_OPTIONS: SegmentedOption<CoachLevel>[] = COACH_LEVELS.map((l) => ({ value: l.value, label: l.label }));
 
 export function CoachSetup({ onStart }: { onStart: (setup: GameSetup) => void }) {
   const [botId, setBotId] = useState('bishop');
   const [color, setColor] = useState<ColorChoice>('white');
-  const [tcLabel, setTcLabel] = useState('Unlimited');
+  const [tcLabel, setTcLabel] = useState(UNLIMITED.id);
   const [level, setLevel] = useState<CoachLevel>('guided');
   const bot = BOT_BY_ID[botId] ?? BOTS[0];
   const levelMeta = COACH_LEVELS.find((l) => l.value === level) ?? COACH_LEVELS[1];
 
   function start() {
     const playerColor: Color = color === 'random' ? (Math.random() < 0.5 ? 'white' : 'black') : color;
-    const tc = TIME_CONTROLS.find((t) => t.label === tcLabel) ?? TIME_CONTROLS[TIME_CONTROLS.length - 1];
+    const tc = timeControlById(tcLabel);
     onStart({ bot, playerColor, tc, level });
   }
 

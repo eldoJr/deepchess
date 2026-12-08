@@ -35,21 +35,3 @@ export function ratingLabel(r: number): string {
   if (r < 2900) return 'Grandmaster';
   return 'Super-GM';
 }
-
-export interface TimeControlOption {
-  label: string;
-  display: string;
-  category: string;
-}
-
-export const TIME_CONTROL_OPTIONS: TimeControlOption[] = [
-  { label: '1+0',  display: '1 min',    category: 'Bullet'  },
-  { label: '2+1',  display: '2+1',      category: 'Bullet'  },
-  { label: '3+0',  display: '3 min',    category: 'Blitz'   },
-  { label: '3+2',  display: '3+2',      category: 'Blitz'   },
-  { label: '5+0',  display: '5 min',    category: 'Blitz'   },
-  { label: '10+0', display: '10 min',   category: 'Rapid'   },
-  { label: '15+10',display: '15+10',    category: 'Rapid'   },
-  { label: '30+0', display: '30 min',   category: 'Classical'},
-  { label: '∞',    display: 'Unlimited',category: 'Custom'  },
-];

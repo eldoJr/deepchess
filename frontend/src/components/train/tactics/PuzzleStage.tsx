@@ -3,7 +3,7 @@ import { ResponsiveBoard } from '@/components/board/ResponsiveBoard';
 import { START_FEN } from '@/lib/chess';
 import type { PuzzleSolver } from './usePuzzleSolver';
 
-/** The board for a puzzle solver: solver orientation, badge, shake and hint marks. */
+/** The board for a puzzle solver: solver orientation, badge, error flash and hint marks. */
 export function PuzzleStage({ solver }: { solver: PuzzleSolver }) {
   const side = solver.start?.solver ?? 'white';
   return (
@@ -16,7 +16,7 @@ export function PuzzleStage({ solver }: { solver: PuzzleSolver }) {
       onMove={solver.move}
       marks={solver.marks}
       feedback={solver.feedback}
-      shakeKey={solver.shakeKey}
+      errorKey={solver.errorKey}
       max={680}
     />
   );

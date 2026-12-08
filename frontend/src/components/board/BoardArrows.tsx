@@ -63,6 +63,7 @@ export const BoardArrows = memo(function BoardArrows({
   boardSize,
 }: Props) {
   const all = draftArrow ? [...arrows, draftArrow] : arrows;
+  const seen = new Set<string>();
   return (
     <svg
       className="pointer-events-none absolute inset-0"
@@ -84,10 +85,15 @@ export const BoardArrows = memo(function BoardArrows({
       ))}
       {all.map((a, i) => {
         if (a.from === a.to) return null;
-        const { shaft, head } = arrowGeometry(a.from, a.to, files, ranks, sqSize);
         const isDraft = draftArrow !== null && i === all.length - 1;
+        // The same move can arrive twice (e.g. two engine lines sharing a first move, or an engine
+        // arrow plus one the user drew). Draw it once; the first occurrence wins.
+        const key = `arrow-${a.from}-${a.to}-${isDraft ? 'draft' : 'set'}`;
+        if (seen.has(key)) return null;
+        seen.add(key);
+        const { shaft, head } = arrowGeometry(a.from, a.to, files, ranks, sqSize);
         return (
-          <g key={`arrow-${a.from}-${a.to}-${isDraft ? 'draft' : 'set'}`} opacity={isDraft ? 0.5 : 0.85}>
+          <g key={key} opacity={isDraft ? 0.5 : 0.85}>
             <path d={shaft} fill={a.color} />
             <path d={head} fill={a.color} />
           </g>

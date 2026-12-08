@@ -103,7 +103,7 @@ export function CoachGame({ setup, onRematch, onNewGame }: CoachGameProps) {
   const user = useAuthStore((s) => s.user);
   const addToLibrary = useLibraryStore((s) => s.add);
   const { play, muted, toggleMute } = useSound();
-  const oppEngine = useEngine();
+  const oppEngine = useEngine('fast'); // plays at a reduced Skill Level, small build is plenty
   const coachEngine = useEngine();
 
   const [history, setHistory] = useState<PlyEntry[]>([]);

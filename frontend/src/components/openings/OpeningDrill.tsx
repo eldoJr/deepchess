@@ -65,7 +65,7 @@ export function OpeningDrill({ pool, mode, onModeChange, heading, backHref }: Op
   const [run, setRun] = useState(0);
   const [cursor, setCursor] = useState(0);
   const [mistakes, setMistakes] = useState(0);
-  const [shakeKey, setShakeKey] = useState(0);
+  const [errorKey, setErrorKey] = useState(0);
   const [correction, setCorrection] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<BoardFeedback | null>(null);
   const [done, setDone] = useState(false);
@@ -137,7 +137,7 @@ export function OpeningDrill({ pool, mode, onModeChange, heading, backHref }: Op
         setFeedback({ key: feedbackSeq.current, square: to, kind: 'wrong' });
         setCorrection(expected);
         setMistakes((m) => m + 1);
-        setShakeKey((k) => k + 1);
+        setErrorKey((k) => k + 1);
       }
     },
     [userTurn, expected, play],
@@ -187,7 +187,7 @@ export function OpeningDrill({ pool, mode, onModeChange, heading, backHref }: Op
             onMove={onMove}
             arrows={arrows}
             feedback={feedback}
-            shakeKey={shakeKey}
+            errorKey={errorKey}
             max={640}
           />
           <AnimatePresence>

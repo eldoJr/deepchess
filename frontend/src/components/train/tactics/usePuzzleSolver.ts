@@ -40,7 +40,7 @@ export function usePuzzleSolver(puzzle: Puzzle | null, { onSettled, allowHints =
   const [phase, setPhase] = useState<SolverPhase>('intro');
   const [step, setStep] = useState(0);
   const [feedback, setFeedback] = useState<BoardFeedback | null>(null);
-  const [shakeKey, setShakeKey] = useState(0);
+  const [errorKey, setErrorKey] = useState(0);
   const [hintLevel, setHintLevel] = useState(0);
   const [hintFen, setHintFen] = useState('');
   const [elapsedMs, setElapsedMs] = useState(0);
@@ -125,7 +125,7 @@ export function usePuzzleSolver(puzzle: Puzzle | null, { onSettled, allowHints =
       const mate = !matches && isCheckmate(applied.fen);
       if (!matches && !mate) {
         showFeedback(applied.to, 'wrong');
-        setShakeKey((k) => k + 1);
+        setErrorKey((k) => k + 1);
         setPhase('wrong');
         settle(false);
         return;
@@ -213,7 +213,7 @@ export function usePuzzleSolver(puzzle: Puzzle | null, { onSettled, allowHints =
     step,
     total,
     feedback,
-    shakeKey,
+    errorKey,
     marks,
     hintLevel,
     hintFen,

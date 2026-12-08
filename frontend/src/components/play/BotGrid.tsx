@@ -1,13 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight } from 'lucide-react';
 import { EASE_EXPO } from '@/lib/motion';
 import { apiClient } from '@/lib/api/client';
 import type { Bot } from '@/types';
-import { BOTS, ratingLabel, TIME_CONTROL_OPTIONS as TIME_CONTROLS } from '@/lib/bots';
+import { BOTS, ratingLabel } from '@/lib/bots';
+import { TIME_CONTROLS, timeControlById } from '@/hooks/useGameClock';
 
 // ── Data ──────────────────────────────────────────────────────────────────────
 
@@ -70,7 +71,8 @@ export function BotGrid() {
   const router = useRouter();
   const [selected, setSelected] = useState<Bot | null>(null);
   const [playerColor, setPlayerColor] = useState<'white' | 'black' | 'random'>('white');
-  const [tc, setTc] = useState(TIME_CONTROLS[3]);
+  const searchParams = useSearchParams();
+  const [tc, setTc] = useState(() => timeControlById(searchParams.get('tc'), timeControlById('3+2')));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -82,7 +84,7 @@ export function BotGrid() {
     try {
       const game = await apiClient.post<{ id: string }>('/bots/games', { botId: selected.id, playerColor: color });
       if (!game?.id) throw new Error('No game ID returned');
-      router.push(`/play/${game.id}`);
+      router.push(`/play/${game.id}?tc=${encodeURIComponent(tc.id)}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to start game');
       setLoading(false);
@@ -117,10 +119,10 @@ export function BotGrid() {
             <span className="eyebrow">Time control</span>
             <div className="mt-3 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Time control">
               {TIME_CONTROLS.map((t) => {
-                const on = tc.label === t.label;
+                const on = tc.id === t.id;
                 return (
                   <button
-                    key={t.label}
+                    key={t.id}
                     role="radio"
                     aria-checked={on}
                     onClick={() => setTc(t)}

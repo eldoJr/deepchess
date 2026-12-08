@@ -1,7 +1,13 @@
 import { use } from 'react';
 import { BotGameBoard } from '@/components/play/BotGameBoard';
 
-export default function BotGamePage({ params }: { params: Promise<{ gameId: string }> }) {
+interface Props {
+  params: Promise<{ gameId: string }>;
+  searchParams: Promise<{ tc?: string }>;
+}
+
+export default function BotGamePage({ params, searchParams }: Props) {
   const { gameId } = use(params);
-  return <BotGameBoard gameId={gameId} />;
+  const { tc } = use(searchParams);
+  return <BotGameBoard gameId={gameId} initialTc={tc ?? null} />;
 }

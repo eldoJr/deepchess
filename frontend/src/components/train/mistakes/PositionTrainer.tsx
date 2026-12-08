@@ -63,7 +63,7 @@ export function PositionTrainer({
   const [lastMove, setLastMove] = useState<[string, string] | null>(null);
   const [tries, setTries] = useState(0);
   const [feedback, setFeedback] = useState<BoardFeedback | null>(null);
-  const [shakeKey, setShakeKey] = useState(0);
+  const [errorKey, setErrorKey] = useState(0);
   const [grade, setGrade] = useState<Grade | null>(null);
   const [success, setSuccess] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -157,7 +157,7 @@ export function PositionTrainer({
         return;
       }
       setFeedback({ key, square: applied.to, kind: 'wrong' });
-      setShakeKey((k) => k + 1);
+      setErrorKey((k) => k + 1);
       if (used < maxTries) {
         const left = maxTries - used;
         setNotice(`${result.san} gives up ${Math.round(result.loss)} points. ${left} ${left === 1 ? 'try' : 'tries'} left.`);
@@ -215,7 +215,7 @@ export function PositionTrainer({
         arrows={arrows}
         marks={marks}
         feedback={inPlayback ? null : feedback}
-        shakeKey={shakeKey}
+        errorKey={errorKey}
       />
 
       <div className="flex flex-col gap-8">

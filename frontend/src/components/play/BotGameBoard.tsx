@@ -10,7 +10,7 @@ import { Board } from '@/components/board/Board';
 import { GameMoveList } from './GameMoveList';
 import { apiClient } from '@/lib/api/client';
 import { useAuthStore } from '@/store/authStore';
-import { useGameClock, formatTime, TIME_CONTROLS, type TimeControl, type ClockSide } from '@/hooks/useGameClock';
+import { useGameClock, formatTime, TIME_CONTROLS, timeControlById, type TimeControl, type ClockSide } from '@/hooks/useGameClock';
 import { useSound } from '@/hooks/useSound';
 import { useTurnMachine } from '@/hooks/useTurnMachine';
 import { useBoardSize } from '@/hooks/useBoardSize';
@@ -144,15 +144,15 @@ function PlayerRow({
 
 // ─── Game over ────────────────────────────────────────────────────────────────
 
-function GameOverOverlay({ phase, onPlayAgain, onAnalyze }: {
-  phase: GamePhase; onPlayAgain: () => void; onAnalyze: () => void;
+function GameOverOverlay({ phase, timeoutNote, onPlayAgain, onAnalyze }: {
+  phase: GamePhase; timeoutNote: string | null; onPlayAgain: () => void; onAnalyze: () => void;
 }) {
   const titles: Partial<Record<GamePhase, { title: string; sub: string }>> = {
     checkmate: { title: 'Checkmate', sub: 'The king has fallen.' },
     draw:      { title: 'Draw', sub: 'Neither side could prevail.' },
     stalemate: { title: 'Stalemate', sub: 'No legal moves remain.' },
     resigned:  { title: 'Resigned', sub: 'Every loss is a lesson.' },
-    timeout:   { title: 'Time out', sub: 'The clock ran out.' },
+    timeout:   { title: 'Time out', sub: timeoutNote ?? 'The clock ran out.' },
   };
   const info = titles[phase];
   return (
@@ -189,7 +189,7 @@ function GameOverOverlay({ phase, onPlayAgain, onAnalyze }: {
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
-export function BotGameBoard({ gameId }: { gameId: string }) {
+export function BotGameBoard({ gameId, initialTc = null }: { gameId: string; initialTc?: string | null }) {
   const router = useRouter();
   const socketRef = useRef<Socket | null>(null);
   const boardRef = useRef<HTMLDivElement>(null);
@@ -198,7 +198,7 @@ export function BotGameBoard({ gameId }: { gameId: string }) {
 
   const [game,   setGame]   = useState<BotGame | null>(null);
   const [bot,    setBot]    = useState<Bot | null>(null);
-  const [tc,     setTc]     = useState<TimeControl>(TIME_CONTROLS[7]);
+  const [tc,     setTc]     = useState<TimeControl>(() => timeControlById(initialTc));
   const [showTcPicker, setShowTcPicker] = useState(false);
   const [replayIdx, setReplayIdx] = useState<number | null>(null);
   const [error,  setError]  = useState('');
@@ -211,17 +211,22 @@ export function BotGameBoard({ gameId }: { gameId: string }) {
     phase: 'loading',
   });
 
-  const clockStarted = useRef(false);
   const pendingBotState = useRef<{
     fen: string; moves: string[]; status: BotGame['status'];
     lastMove: [string, string] | null; phase: GamePhase;
     sound: string;
   } | null>(null);
 
+  const [flagged, setFlagged] = useState<ClockSide | null>(null);
   const onTimeout = useCallback((side: ClockSide) => {
+    setFlagged(side);
     setBoard((b) => ({ ...b, phase: 'timeout', status: 'resigned' }));
     play('end');
-  }, [play]);
+    // Losing on time is a resignation as far as the server is concerned.
+    if (side === playerColorRef.current && user) {
+      socketRef.current?.emit('bot:resign', { gameId, userId: user.id });
+    }
+  }, [play, user, gameId]);
 
   const clock = useGameClock(tc, onTimeout);
 
@@ -344,13 +349,6 @@ export function BotGameBoard({ gameId }: { gameId: string }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameId]);
 
-  useEffect(() => {
-    if (board.moves.length === 1 && !clockStarted.current && !clock.unlimited) {
-      clockStarted.current = true;
-      const bSide: ClockSide = playerColor === 'white' ? 'black' : 'white';
-      clock.start(bSide);
-    }
-  }, [board.moves.length, clock, playerColor]);
 
   // ── Archive finished games locally (feeds the training modes) ───────────────
   const addToLibrary = useLibraryStore((st) => st.add);
@@ -532,6 +530,7 @@ export function BotGameBoard({ gameId }: { gameId: string }) {
             </AnimatePresence>
             <GameOverOverlay
               phase={board.phase}
+              timeoutNote={flagged === null ? null : flagged === playerColor ? 'You ran out of time.' : `${bot?.name ?? 'The bot'} ran out of time. You win.`}
               onPlayAgain={() => router.push('/play')}
               onAnalyze={() => router.push('/analysis')}
             />
@@ -577,6 +576,8 @@ export function BotGameBoard({ gameId }: { gameId: string }) {
           <button
             onClick={() => setShowTcPicker((v) => !v)}
             aria-expanded={showTcPicker}
+            disabled={board.moves.length > 0}
+            title={board.moves.length > 0 ? 'Time control is fixed once the game starts' : undefined}
             className="flex items-center justify-between text-bone-faint transition-colors duration-400 ease-expo hover:text-bone"
           >
             <span className="eyebrow">Time control</span>
@@ -594,10 +595,10 @@ export function BotGameBoard({ gameId }: { gameId: string }) {
                 <div className="mt-1.5 flex flex-col border border-ink-line">
                   {TIME_CONTROLS.map((t) => (
                     <button
-                      key={t.label}
-                      onClick={() => { setTc(t); clock.reset(t); setShowTcPicker(false); }}
+                      key={t.id}
+                      onClick={() => { setTc(t); clock.reset(t); setShowTcPicker(false); router.replace(`/play/${gameId}?tc=${encodeURIComponent(t.id)}`, { scroll: false }); }}
                       className={`border-l px-2.5 py-1.5 text-left font-mono text-[10.5px] transition-colors duration-400 ease-expo ${
-                        tc.label === t.label
+                        tc.id === t.id
                           ? 'border-l-primary bg-surface-hover text-bone'
                           : 'border-l-transparent text-bone-faint hover:bg-surface-hover hover:text-bone'
                       }`}

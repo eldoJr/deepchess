@@ -8,7 +8,8 @@ import { useAuthStore } from '@/store/authStore';
 import { useDashboard, type LastGame } from '@/hooks/useDashboard';
 import { ShowcaseBoard } from '@/components/board/ShowcaseBoard';
 import { EASE_EXPO } from '@/lib/motion';
-import { IndexList, IndexRow, Stat, StatStrip } from '@/components/ui';
+import { IndexList, IndexRow } from '@/components/ui';
+import { HeroStats } from './HeroStats';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -53,7 +54,6 @@ export function HomeHero() {
     setDateLabel(now.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }));
   }, []);
 
-  const stats = data?.stats;
   const week = data?.weekPerformance;
   const lastGames = data?.lastGames ?? [];
   const activity = data?.lastActivity;
@@ -61,7 +61,7 @@ export function HomeHero() {
   const losses = lastGames.filter((g) => gameResult(g) === 'L').length;
 
   return (
-    <div className="mx-auto w-full max-w-[1520px] px-12 pb-28 pt-10">
+    <div className="mx-auto w-full max-w-[1520px] px-4 sm:px-8 lg:px-12 pb-28 pt-10">
       <motion.header {...reveal(0)} className="mb-14 flex items-center justify-between">
         <span className="eyebrow flex items-center gap-2">
           <span className="h-[5px] w-[5px] animate-pulse bg-emerald-400" />
@@ -84,12 +84,7 @@ export function HomeHero() {
           </motion.p>
 
           <motion.div {...reveal(3)} className="mt-14 max-w-[680px]">
-            <StatStrip>
-              <Stat label="Streak" value={stats?.streakCurrent ?? 0} loading={loading} size="lg" />
-              <Stat label="Elo" value={stats?.elo ?? 1200} loading={loading} size="lg" />
-              <Stat label="Puzzles" value={Math.round(stats?.puzzleAccuracy ?? 0)} suffix="%" loading={loading} size="lg" />
-              <Stat label="Week" value={stats?.eloDeltaWeek ?? 0} signed loading={loading} size="lg" />
-            </StatStrip>
+            <HeroStats data={data} loading={loading} />
           </motion.div>
 
           <IndexList className="mt-16 max-w-[680px]">

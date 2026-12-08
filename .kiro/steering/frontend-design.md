@@ -66,7 +66,7 @@ primary | secondary | ghost | danger, `size` = sm | md | lg, `loading`, `icon`, 
 
 ## Chess building blocks
 
-- `<Board>` / `<ResponsiveBoard>` (`@/components/board/*`): props `fen, orientation, movable ('white'|'black'|'both'|'none'), lastMove, isInteractive, onMove(uci), arrows, marks, feedback, shakeKey, promotionPicker`.
+- `<Board>` / `<ResponsiveBoard>` (`@/components/board/*`): props `fen, orientation, movable ('white'|'black'|'both'|'none'), lastMove, isInteractive, onMove(uci), arrows, marks, feedback, errorKey (red frame flash on wrong input; the board never shakes), promotionPicker`.
 - `<EvalBar score orientation height>`; `<GameMoveList moves currentIndex onClickMove annotations>` (`@/components/play/GameMoveList`).
 - `@/lib/chess`: `START_FEN, applyUci, parseUci, uciToSan, pvToSan, formatLine, parsePgn, pliesFromSan, buildPgn, kingSquare, turnOf, Score, formatScore, winChance, classifyMove, MOVE_CLASS_META, accuracyFromLoss`.
 - Engine: `useEngine()` → `Engine | null`; `engine.search(fen, { depth, movetime, multipv, skill, onUpdate })` resolves `{ bestMove, lines, score }` (scores are White POV). `engine.stop()` aborts (queued searches reject with `EngineAbortError`; catch it).

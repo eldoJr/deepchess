@@ -9,7 +9,7 @@ An intelligent chess analysis platform that combines Stockfish engine evaluation
 | Frontend  | Next.js 14 (App Router), TypeScript, Tailwind CSS, Zustand |
 | Backend   | Python, FastAPI, python-socketio (`backend-py/`); legacy Node/Express in `backend/` |
 | AI/LLM    | NVIDIA NIM (OpenAI-compatible), grounded by Stockfish facts |
-| Chess     | Stockfish (via stockfish.js), chess.js  |
+| Chess     | Stockfish 17.1 NNUE (WebAssembly, runs in the browser), chess.js |
 | Database  | SQLite (embedded file), SQLAlchemy 2 async + aiosqlite |
 | Auth      | NextAuth.js                             |
 | Cache     | Redis                                   |
@@ -45,7 +45,7 @@ cp .env.example .env   # fill in values
 # Stockfish is needed for /api/analysis/position:  brew install stockfish  (or apt install stockfish)
 .venv/bin/uvicorn app.main:app --reload --port 4000
 
-# Frontend
+# Frontend (npm install also copies the Stockfish 17.1 WASM builds to public/engine)
 cd frontend && npm install && npm run dev
 ```
 
