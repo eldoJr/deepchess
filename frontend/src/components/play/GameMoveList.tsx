@@ -76,7 +76,13 @@ export const GameMoveList = memo(function GameMoveList({
   useEffect(() => {
     const root = scrollRef.current;
     const el = root?.querySelector<HTMLElement>('[aria-current="true"]');
-    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (!root || !el) return;
+    // Scroll only this list. scrollIntoView would also scroll every scrollable ancestor
+    // (such as the analysis side panel) and push the engine lines out of view.
+    const box = root.getBoundingClientRect();
+    const row = el.getBoundingClientRect();
+    if (row.top < box.top) root.scrollBy({ top: row.top - box.top, behavior: 'smooth' });
+    else if (row.bottom > box.bottom) root.scrollBy({ top: row.bottom - box.bottom, behavior: 'smooth' });
   }, [moves.length, active]);
 
   return (

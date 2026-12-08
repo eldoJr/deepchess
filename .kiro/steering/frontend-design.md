@@ -12,7 +12,7 @@ placeholders and no `// TODO`.
 ## Stack
 
 Next.js 16 App Router, React 18, TypeScript strict, Tailwind 3, framer-motion 13,
-chess.js 1, zustand. Stockfish 16 runs in the browser (`/stockfish.js` worker).
+chess.js 1, zustand. Stockfish 17.1 (NNUE, WebAssembly) runs in the browser from `/engine/` (see `lib/engine/engine.ts`).
 The backend API is expected to change: keep API calls thin, tolerate failure,
 and fall back to local data (`useLibraryStore`, browser engine) so pages keep working.
 

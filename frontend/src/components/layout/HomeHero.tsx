@@ -65,7 +65,7 @@ export function HomeHero() {
       <motion.header {...reveal(0)} className="mb-14 flex items-center justify-between">
         <span className="eyebrow flex items-center gap-2">
           <span className="h-[5px] w-[5px] animate-pulse bg-emerald-400" />
-          Stockfish 16 &mdash; online
+          Stockfish 17.1 &mdash; online
         </span>
         <span className="eyebrow">{dateLabel}</span>
       </motion.header>

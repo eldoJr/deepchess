@@ -7,13 +7,15 @@ interface EvalGraphProps {
   /** Current ply count (0 = start). */
   cursor: number;
   onSelect: (cursor: number) => void;
+  /** Shorter chart, for layouts where the board needs the height. */
+  compact?: boolean;
 }
 
 const W = 100;
 const H = 40;
 
 /** Hairline area chart of White's winning chances across the game. Click to jump. */
-export function EvalGraph({ scores, cursor, onSelect }: EvalGraphProps) {
+export function EvalGraph({ scores, cursor, onSelect, compact = false }: EvalGraphProps) {
   const last = Math.max(1, scores.length - 1);
   const { line, area } = useMemo(() => {
     const pts = scores.map((s, i) => `${((i / last) * W).toFixed(2)},${(H * (1 - winChance(s) / 100)).toFixed(2)}`);
@@ -34,7 +36,7 @@ export function EvalGraph({ scores, cursor, onSelect }: EvalGraphProps) {
       role="img"
       aria-label="Evaluation graph. Click to jump to a move."
       onClick={onClick}
-      className="block h-24 w-full cursor-pointer border-y border-ink-line"
+      className={`block w-full cursor-pointer border-y border-ink-line ${compact ? 'h-14' : 'h-24'}`}
     >
       <path d={area} style={{ fill: 'rgb(var(--bone) / 0.1)' }} />
       <line x1={0} x2={W} y1={H / 2} y2={H / 2} strokeWidth={1} vectorEffect="non-scaling-stroke" strokeDasharray="2 3" style={{ stroke: 'rgb(var(--ink-line-strong))' }} />

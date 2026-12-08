@@ -18,6 +18,9 @@ interface ReviewPanelProps {
   onCancel: () => void;
 }
 
+/** "Inaccuracy" -> "Inaccuracies", "Mistake" -> "Mistakes". */
+const plural = (word: string): string => (word.endsWith('y') ? `${word.slice(0, -1)}ies` : `${word}s`);
+
 const ROWS: readonly CountedClass[] = ['inaccuracy', 'mistake', 'blunder'];
 const SIDES: readonly { side: Color; label: string }[] = [
   { side: 'white', label: 'White' },
@@ -60,7 +63,7 @@ export function ReviewPanel({ canReview, running, done, total, failed, result, c
             ))}
             {ROWS.map((row) => (
               <div key={row} className="contents">
-                <span className={`text-[13px] ${MOVE_CLASS_META[row].tone}`}>{MOVE_CLASS_META[row].label}s</span>
+                <span className={`text-[13px] ${MOVE_CLASS_META[row].tone}`}>{plural(MOVE_CLASS_META[row].label)}</span>
                 {SIDES.map(({ side }) => (
                   <span key={side} className="tnum font-mono text-[14px] text-bone-dim">
                     {result.counts[side][row]}

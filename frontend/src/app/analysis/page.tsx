@@ -218,7 +218,7 @@ function AnalysisView() {
                   {copied === 'pgn' ? 'Copied' : 'PGN'}
                 </Button>
               </div>
-              <p className="mt-3 hidden flex-wrap items-center gap-x-4 gap-y-2 text-[12px] text-bone-faint [@media(hover:hover)]:flex" style={{ paddingLeft: EVAL_GUTTER }}>
+              <p className="mt-3 hidden flex-wrap items-center gap-x-4 gap-y-2 text-[12px] text-bone-faint [@media(hover:hover)_and_(min-height:1000px)]:flex" style={{ paddingLeft: EVAL_GUTTER }}>
                 <span className="flex items-center gap-1.5"><Kbd>←</Kbd><Kbd>→</Kbd> step</span>
                 <span className="flex items-center gap-1.5"><Kbd>Home</Kbd><Kbd>End</Kbd> jump</span>
                 <span className="flex items-center gap-1.5"><Kbd>F</Kbd> flip</span>
@@ -226,7 +226,7 @@ function AnalysisView() {
               {reviewCurrent && review.result && (
                 <div className="mt-6" style={{ paddingLeft: EVAL_GUTTER }}>
                   <span className="eyebrow mb-3 block">Evaluation</span>
-                  <EvalGraph scores={review.result.scores} cursor={state.cursor} onSelect={goTo} />
+                  <EvalGraph scores={review.result.scores} cursor={state.cursor} onSelect={goTo} compact />
                 </div>
               )}
             </div>
@@ -265,6 +265,19 @@ function AnalysisView() {
                     </div>
                   </div>
                 </section>
+                <section aria-label="Moves" className="analysis-moves border-t border-ink-line pt-6">
+                  <span className="eyebrow mb-3 block shrink-0">Moves</span>
+                  <div className="analysis-moves__list border-y border-ink-line">
+                    <GameMoveList
+                      moves={moves}
+                      currentIndex={state.cursor - 1 + offset}
+                      onClickMove={(i) => goTo(i - offset + 1)}
+                      annotations={annotations}
+                      startMoveNumber={startMoveNumber}
+                      emptyText="Make a move on the board to begin."
+                    />
+                  </div>
+                </section>
                 <section aria-label="Game review" className="shrink-0 border-t border-ink-line pt-6">
                   <span className="eyebrow mb-4 block">Review</span>
                   <ReviewPanel
@@ -279,19 +292,6 @@ function AnalysisView() {
                     onStart={() => review.start(state.startFen, state.plies)}
                     onCancel={review.cancel}
                   />
-                </section>
-                <section aria-label="Moves" className="analysis-moves border-t border-ink-line pt-6">
-                  <span className="eyebrow mb-3 block shrink-0">Moves</span>
-                  <div className="analysis-moves__list border-y border-ink-line">
-                    <GameMoveList
-                      moves={moves}
-                      currentIndex={state.cursor - 1 + offset}
-                      onClickMove={(i) => goTo(i - offset + 1)}
-                      annotations={annotations}
-                      startMoveNumber={startMoveNumber}
-                      emptyText="Make a move on the board to begin."
-                    />
-                  </div>
                 </section>
               </>
             )}
